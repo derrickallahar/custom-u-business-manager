@@ -209,6 +209,11 @@ def validate_111(obj):
     validate_legacy(obj);return obj
 
 def validate(obj):
+    if isinstance(obj,dict) and 'quote_responses' in obj:
+        from quote_response_rules import validate_quote_responses
+        validate_quote_responses(obj)
+        validate({k:v for k,v in obj.items() if k!='quote_responses'})
+        return obj
     if isinstance(obj,dict) and obj.get('format')=='custom-u-workspace-snapshot-118':
         validate_admin_controls(obj)
         validate({**{k:v for k,v in obj.items() if k!='admin_controls'},'format':'custom-u-workspace-snapshot-114'})
@@ -233,6 +238,7 @@ def restore(blob,password,parent,*,progress=None):
     folder,crm_report=restore_crm(encrypt_crm(canonical(snapshot['crm']).encode(),password),password,parent)
     database=folder/'recovered_crm.sqlite'
     with closing(sqlite3.connect(database)) as db:
+        db.execute('CREATE TABLE quote_response_backup(id INTEGER PRIMARY KEY CHECK(id=1),record_json TEXT NOT NULL)')
         db.execute('CREATE TABLE admin_controls_backup(id INTEGER PRIMARY KEY CHECK(id=1),record_json TEXT NOT NULL)')
         db.executescript('CREATE TABLE reminder_settings(mode TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE reminder_deliveries(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE reminder_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);')
         db.executescript('CREATE TABLE legacy_books(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE legacy_entries(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE legacy_events(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE legacy_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);')
@@ -243,6 +249,7 @@ def restore(blob,password,parent,*,progress=None):
         db.executescript('CREATE TABLE product_sources(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_source_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_images(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_image_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);')
         db.executescript('CREATE TABLE products(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE quote_profile(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE quotes(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE quote_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE workspace_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE invoices(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE invoice_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE payments(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE payment_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE credits(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE refunds(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE adjustment_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE staff_access(user_id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE staff_members(user_id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE staff_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE jobs(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE job_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE artwork_files(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE artwork_heads(job_id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE artwork_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);')
         with db:
+            if 'quote_responses' in snapshot:db.execute('INSERT INTO quote_response_backup VALUES (1,?)',(canonical(snapshot['quote_responses']),))
             if 'admin_controls' in snapshot:db.execute('INSERT INTO admin_controls_backup VALUES (1,?)',(canonical(snapshot['admin_controls']),))
             if snapshot['profile'] is not None:db.execute('INSERT INTO quote_profile VALUES (?,?)',('business',canonical(snapshot['profile'])))
             for q in snapshot['quotes']:db.execute('INSERT INTO quotes VALUES (?,?)',(q['id'],canonical(q)))
@@ -369,6 +376,8 @@ def restore(blob,password,parent,*,progress=None):
     if has_adjustments:
         for obj in (snapshot,loaded):
             for table in ('credits','refunds','adjustment_audit'):obj[table].sort(key=lambda r:r['id'])
+    if 'quote_responses' in snapshot:
+        with closing(sqlite3.connect(database)) as db:loaded['quote_responses']=json.loads(db.execute('SELECT record_json FROM quote_response_backup WHERE id=1').fetchone()[0])
     require(canonical(snapshot)==canonical(loaded));validate(loaded)
     step('RECOVERED_FILES')
     if has_catalogue:

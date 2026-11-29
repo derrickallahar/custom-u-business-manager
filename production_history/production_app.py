@@ -153,7 +153,7 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     digest=os.getenv('CUSTOMU_PRODUCTION_HISTORY_SHA256','') if digest is None else digest
     if digest and not re.fullmatch('[a-f0-9]{64}',digest):raise ValueError('ARCHIVE_DIGEST_INVALID')
     app=Flask(__name__,static_folder=None)
-    app.config.update(MAX_CONTENT_LENGTH=4096)
+    app.config.update(MAX_CONTENT_LENGTH=4096,CUSTOMU_PUBLIC_ORIGIN=origin)
     lock=threading.Lock();sessions={};attempts=[];archive_lock=threading.Lock();loaded=[]
     app.extensions['customu_sessions']=sessions
     def session():
@@ -310,6 +310,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_statements(app,provider,session,crm_enabled,ROOT,Failure)
     from staff_api import install as install_staff
     install_staff(app,provider,session,crm_enabled,ROOT,Failure)
+    from quote_response_api import install as install_quote_responses
+    install_quote_responses(app,provider,session,crm_enabled,ROOT,Failure,origin)
     from email_api import install as install_email
     install_email(app,provider,session,crm_enabled,ROOT,Failure)
     from opening_api import install as install_opening

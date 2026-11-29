@@ -1,0 +1,24 @@
+import {JSDOM,VirtualConsole} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const token='00000000-0000-4000-8000-000000000000.'+'a'.repeat(64),wait=()=>new Promise(r=>setTimeout(r,30));
+const response=(data,status=200)=>({ok:status===200,status,json:async()=>structuredClone(data)});
+function page(name,hash=''){const errors=[],vc=new VirtualConsole();vc.on('jsdomError',e=>errors.push(e));const dom=new JSDOM(fs.readFileSync('production_history/static/'+name+'.html','utf8'),{url:'https://example.invalid/'+name+hash,runScripts:'outside-only',virtualConsole:vc});const w=dom.window;w.URL.createObjectURL=()=> 'blob:fixture';w.URL.revokeObjectURL=()=>{};return {dom,w,el:id=>w.document.getElementById(id),errors};}
+const script=(w,name)=>w.eval(fs.readFileSync('production_history/static/'+name+'.js','utf8'));
+for(const mode of ['live','test','revised']){
+ const {dom,w,el,errors}=page('quote-review','#'+token),calls=[];let saved=null;
+ w.fetch=async(url,options)=>{calls.push({url,body:JSON.parse(options.body),options});if(url.endsWith('/respond')){saved={...JSON.parse(options.body),responded_at:'2026-11-29T14:00:00Z'};return response({ok:true});}return response({data:{number:'1868',quote_version:2,is_test:mode==='test',can_respond:mode!=='revised'&&!saved,reason:mode==='revised'?'QUOTE_REVISED':null,response:saved,pdf_base64:btoa('%PDF-fixture'),pdf_filename:'CustomU_fixture.pdf'}});};
+ script(w,'quote-review');await wait();assert.equal(calls.length,1);assert.equal(calls[0].url,'/api/quote-review/view');assert.equal(calls[0].options.credentials,'omit');assert.equal(el('preview').target,'_blank');assert.equal(el('test').hidden,mode!=='test');
+ if(mode==='revised'){assert.equal(el('response').hidden,true);assert.match(el('outcome').textContent,/newer revision/);}else{
+ el('name').value='Fixture Customer';el('decision').value='changes_requested';el('decision').dispatchEvent(new w.Event('change'));assert.equal(el('comments').required,true);el('confirm').checked=true;el('response').dispatchEvent(new w.Event('submit',{cancelable:true}));await wait();assert.equal(calls.length,1);
+ el('comments').value='Please use blue';el('response').dispatchEvent(new w.Event('submit',{cancelable:true}));el('response').dispatchEvent(new w.Event('submit',{cancelable:true}));await wait();assert.equal(calls.filter(c=>c.url.endsWith('/respond')).length,1);assert.equal(el('response').hidden,true);assert.match(el('outcome').textContent,/Changes requested/);assert.match(el('outcome').textContent,/Please use blue/);
+ }assert.deepEqual(errors,[]);dom.window.close();
+}
+{
+ const {dom,w,el,errors}=page('quote-responses');let read=false,calls=[];w.fetch=async(url,opt={})=>{calls.push(url);if(url==='/api/session')return response({me:{email:'sender@example.invalid'}});if(url.endsWith('/action')){read=true;return response({ok:true});}return response({unread:read?0:1,data:[{id:'response1',number:'1868',quote_id:'q1',quote_version:2,is_test:false,decision:'approved',respondent_name:'Customer',comments:'',responded_at:'2026-11-29T14:00:00Z',email_state:'accepted',read_at:read?'date':null}]});};script(w,'quote-responses');await wait();assert.match(el('responses').textContent,/Customer approved/);assert.equal(read,false);el('responses').querySelector('button').click();await wait();assert.equal(read,true);assert.match(el('status').textContent,/0 unread/);assert.deepEqual(errors,[]);dom.window.close();
+}
+{
+ const {dom,w,el,errors}=page('staff');el('workspace').hidden=false;let saves=[];w.fetch=async(url,opt={})=>{if(opt.body){const b=JSON.parse(opt.body);saves.push(b);return response({data:{manager_id:b.manager_id,version:2}});}return response({data:[{user_id:'employee',email:'employee@example.invalid',manager_id:null,version:1},{user_id:'manager',email:'manager@example.invalid',manager_id:null,version:0}]});};script(w,'quote-managers');await wait();el('quote-manager').value='manager';el('save-quote-manager').click();await wait();assert.deepEqual(saves,[{op:'manager_save',employee_id:'employee',manager_id:'manager',version:1}]);el('workspace').hidden=true;await wait();assert.equal(el('quote-employee').options.length,0);assert.deepEqual(errors,[]);dom.window.close();
+}
+{
+ const {dom,w,el}=page('quote-responses');Object.defineProperty(w.document,'hidden',{value:false});el('workspace').hidden=false;let resolve;w.fetch=async()=>new Promise(r=>{resolve=r;});script(w,'quote-response-alerts');await wait();el('workspace').hidden=true;await wait();resolve(response({unread:2}));await wait();assert.equal(w.document.getElementById('cu-quote-notice'),null);dom.window.close();
+}
+console.log('PASS: public review requires explicit response, required changes, double-click dedup, revised/test UI, notification read ownership flow, manager save, logout privacy.');

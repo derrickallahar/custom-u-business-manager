@@ -32,6 +32,8 @@ async function api(path,body){let response;try{response=await fetch(path,{method
 async function run(fn){if(busy)return;busy=true;controls();try{await fn();}catch(err){status(err.message,true);}finally{busy=false;controls();}}
 async function history(){const r=await api('/api/email/history?kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id));e('history').replaceChildren();if(!r.data.length){const p=document.createElement('p');p.textContent='No send requests recorded for this document.';e('history').append(p);}for(const row of r.data){const card=document.createElement('article');for(const text of [labels[row.state]||'Unrecognised status — contact your administrator.',row.recipient+' · '+new Date(row.created_at).toLocaleString(),row.subject,'Document revision '+row.document_version+(row.test_delivery?' · Test delivery':''),row.provider_id?'Resend ID: '+row.provider_id:'',row.error_code?'Code: '+row.error_code:'','Request ID: '+row.id]){if(!text)continue;const p=document.createElement('p');p.textContent=text;card.append(p);}const a=document.createElement('a');a.textContent='Open the retained PDF';a.href='/api/email/'+encodeURIComponent(row.id)+'/pdf';a.dataset.previewTab='true';a.target='_blank';a.rel='noopener noreferrer';card.append(a);e('history').append(card);}}
 for(const key of ['recipient','subject','message'])e(key).addEventListener('input',clearReview);
+e('quote-response-help').hidden=kind!=='quote';
+if(kind==='quote')e('message').maxLength=3400;
 e('confirm').onchange=controls;
 e('pdf').onclick=()=>{if(!review||!pdfURL)return false;opened=true;controls();};
 e('pdf-download').onclick=()=>{if(!review||!pdfURL)return false;opened=true;controls();};

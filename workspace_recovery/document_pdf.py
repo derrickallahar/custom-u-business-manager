@@ -14,7 +14,7 @@ from quote_print import money, amount
 
 RED=HexColor('#b72030'); INK=HexColor('#202530'); GREY=HexColor('#616875')
 
-def render_document(kind, record, payment_summary=None):
+def render_document(kind, record, payment_summary=None, *, customer_review=False):
     if kind not in ('quote','invoice'):raise ValueError('DOCUMENT_KIND')
     invoice=kind=='invoice'
     if invoice:validate_invoice_document(record)
@@ -106,6 +106,7 @@ def render_document(kind, record, payment_summary=None):
             story += [Spacer(1,12),heading_line,p(text)]
     ending=('Test document only. No amount is payable.' if test else 'Draft for review. Not an issued invoice.' if draft else 'The invoice total is unchanged by payments. Payment details reflect the records included in this copy.') if invoice else 'This is a quotation, not a tax invoice or payment receipt.'
     story += [Spacer(1,14),p(ending,'small')]
+    if customer_review and not invoice:story.append(p('To approve, request changes or decline, use the private review link in your email.','small'))
     def footer(c,document):
         c.saveState();c.setStrokeColor(RED);c.line(36,45,576,45);c.setFillColor(GREY);c.setFont('CU-Regular',7)
         c.drawString(36,31,number+(' | '+banner if banner else ''));c.drawRightString(576,31,'Page '+str(document.page));c.restoreState()

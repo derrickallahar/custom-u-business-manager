@@ -62,7 +62,7 @@ def install(app,provider,session,enabled,root,failure):
         ready=r.get('active') is True if kind=='catalogue' else r.get('status')=='issued'
         if pdf and not ready:raise failure('EMAIL_DOCUMENT_NOT_READY',409)
         if not pdf:return r,ready,None
-        try:raw=render_catalogue(r,result['assets']) if kind=='catalogue' else render_document(kind,r,result['payment_summary']) if kind=='invoice' else render_document(kind,r)
+        try:raw=render_catalogue(r,result['assets']) if kind=='catalogue' else render_document(kind,r,result['payment_summary']) if kind=='invoice' else render_document(kind,r,customer_review=True)
         except (ValueError,KeyError,TypeError,LayoutError):raise failure('EMAIL_PDF_INVALID',409) from None
         if len(raw)>MAX_PDF:raise failure('EMAIL_PDF_TOO_LARGE',409)
         return r,ready,raw
@@ -122,18 +122,22 @@ def install(app,provider,session,enabled,root,failure):
         if set(data)!={'kind','id','recipient','subject','message'}:raise failure('INVALID_REQUEST',400)
         kind=data['kind'];rec,me=gate(kind,True)
         if not config or not config.ready:raise failure('EMAIL_NOT_CONFIGURED',409)
-        ident=valid(identifier,data['id']);to=valid(address,data['recipient']);subject=valid(clean,data['subject'],160,True);message=valid(clean,data['message'],3900)
+        ident=valid(identifier,data['id']);to=valid(address,data['recipient']);subject=valid(clean,data['subject'],160,True);message=valid(clean,data['message'],3400 if kind=='quote' else 3900)
         call(rec,{'op':'health'},True,me)
         if not memory_lock.acquire(False):raise failure('EMAIL_PREVIEW_BUSY',429)
         try:r,_,raw=source(rec,kind,ident,True)
         finally:memory_lock.release()
         test=config.test_mode or kind=='invoice' and r.get('is_test',False)
         if test and to!=config.test_to:raise failure('EMAIL_TEST_RECIPIENT_ONLY',409)
+        email_id=str(uuid.uuid4())
+        if kind=='quote':
+            from quote_response_api import review_link
+            message+='\n\nReview this quote and approve, request changes or decline:\n'+review_link(config,app.config['CUSTOMU_PUBLIC_ORIGIN'],email_id)+'\n\nPlease submit your response on that page. Simply opening the link does not approve the quote.'
         if test:
             if not subject.startswith('TEST - '):subject='TEST - '+subject
             message='TEST DELIVERY - for internal checking only.\n\n'+message
         subject=valid(clean,subject,160,True);number=r.get('number',r.get('title','Catalogue'))
-        packet={'id':str(uuid.uuid4()),'kind':kind,'document_id':ident,'document_version':r['version'],'document_number':number,'recipient':to,'subject':subject,'message':message,'sender':config.sender,'reply_to':config.reply_to,'test_delivery':bool(test),'pdf_sha256':hashlib.sha256(raw).hexdigest(),'pdf_filename':'CustomU_'+kind+'_'+ident+'.pdf'}
+        packet={'id':email_id,'kind':kind,'document_id':ident,'document_version':r['version'],'document_number':number,'recipient':to,'subject':subject,'message':message,'sender':config.sender,'reply_to':config.reply_to,'test_delivery':bool(test),'pdf_sha256':hashlib.sha256(raw).hexdigest(),'pdf_filename':'CustomU_'+kind+'_'+ident+'.pdf'}
         checked(rec,kind,True)
         return jsonify(review_token=config.review(packet,rec['token']),pdf_base64=base64.b64encode(raw).decode(),data=packet)
     @app.post('/api/email/send')
