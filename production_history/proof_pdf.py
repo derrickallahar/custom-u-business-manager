@@ -46,13 +46,15 @@ def render_proof(document,images):
             panelw=364 if columns else 744;panelx=24+index*380 if columns else 24;center=panelx+panelw/2
             c.setFillColor(HexColor('#222222'));c.roundRect(panelx,y,panelw,cell,5,fill=1,stroke=0)
             # A fixed panel never crops or distorts the supplied image. Guides follow the visible bounds.
-            asset=assets[item['image']];bw,bh=panelw-112,cell-100;scale=min(bw/asset['width'],bh/asset['height']);w,h=asset['width']*scale,asset['height']*scale
-            x=center-w/2;iy=y+57+(bh-h)/2
+            asset=assets[item['image']];bw,bh=panelw-112,cell-124;scale=min(bw/asset['width'],bh/asset['height']);w,h=asset['width']*scale,asset['height']*scale
+            x=center-w/2;iy=y+81+(bh-h)/2
             photo(c,checked_bytes(asset),x,iy,w,h)
             c.setStrokeColor(white);c.setLineWidth(.5);c.line(x,iy+h+14,x+w,iy+h+14);c.line(x-16,iy,x-16,iy+h)
             c.setFillColor(white);c.setFont('CU-Regular',11);c.drawCentredString(center,iy+h+25,'W '+item['width']+' '+item['units'])
             c.saveState();c.translate(x-28,iy+h/2);c.rotate(90);c.drawCentredString(0,0,'H '+item['height']+' '+item['units']);c.restoreState()
-            paragraph(c,str(page*per+index+1)+'. '+item['caption']+'  ·  Qty: '+str(item['quantity']),panelx+24,y+41,panelw-48,32,11,False,white)
+            paragraph(c,str(page*per+index+1)+'. '+item['caption']+'  ·  Qty: '+str(item['quantity']),panelx+24,y+64,panelw-48,32,11,False,white)
+            unit={'in':'inches','ft':'feet','cm':'cm','mm':'mm'}[item['units']]
+            paragraph(c,'Width: '+item['width']+' '+unit+'  ·  Height: '+item['height']+' '+unit,panelx+24,y+26,panelw-48,18,10,True,white)
         paragraph(c,d['notes'],34,82,724,36,9)
         paragraph(c,'Driven companies deserve creative designers.',34,32,580,18,9,True)
         c.setFillColor(HexColor('#555555'));c.setFont('CU-Regular',9);c.drawRightString(758,20,str(page+1)+' / '+str(pages));c.showPage()
