@@ -66,6 +66,9 @@ class Resend:
     def send(self,row):
         checked_pdf(row)
         body={'from':row['sender'],'to':[row['recipient']],'reply_to':row['reply_to'],'subject':row['subject'],'text':row['message'],'attachments':[{'filename':row['pdf_filename'],'content':row['pdf_base64']}]}
+        from quote_email import render_quote_email
+        html=render_quote_email(row)
+        if html is not None:body['html']=html
         req=http.Request('https://api.resend.com/emails',data=canonical(body).encode(),headers={'Authorization':'Bearer '+self.key,'Content-Type':'application/json','Idempotency-Key':'customu109/'+row['id'],'User-Agent':'CustomU/109'},method='POST')
         try:
             with self.opener.open(req,timeout=20) as response:

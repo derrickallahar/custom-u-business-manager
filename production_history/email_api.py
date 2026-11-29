@@ -139,7 +139,8 @@ def install(app,provider,session,enabled,root,failure):
         subject=valid(clean,subject,160,True);number=r.get('number',r.get('title','Catalogue'))
         packet={'id':email_id,'kind':kind,'document_id':ident,'document_version':r['version'],'document_number':number,'recipient':to,'subject':subject,'message':message,'sender':config.sender,'reply_to':config.reply_to,'test_delivery':bool(test),'pdf_sha256':hashlib.sha256(raw).hexdigest(),'pdf_filename':'CustomU_'+kind+'_'+ident+'.pdf'}
         checked(rec,kind,True)
-        return jsonify(review_token=config.review(packet,rec['token']),pdf_base64=base64.b64encode(raw).decode(),data=packet)
+        from quote_email import quote_email_parts
+        return jsonify(review_token=config.review(packet,rec['token']),pdf_base64=base64.b64encode(raw).decode(),data=packet,email_preview=quote_email_parts(packet))
     @app.post('/api/email/send')
     def email_send():
         data=values()
