@@ -1,0 +1,84 @@
+import base64,copy,hashlib,hmac,io,json,unittest
+from pathlib import Path
+from unittest.mock import patch
+from PIL import Image
+from pypdf import PdfReader
+from production_app import create_app,Failure
+from email_delivery import Settings,Resend,canonical
+from proof_response_api import review_link
+from proof_data import validate_data
+from proof_pdf import render_proof
+from proof_rules import validate_proofs
+from proof_email import render_proof_email
+F=json.loads(Path('/tmp/proof135_fixture.json').read_text());D=json.loads(Path('/tmp/documents131_cases.json').read_text());ORIGIN='https://proof.example.invalid';SECRET='a'*64
+class Provider:
+    def __init__(self):self.row=copy.deepcopy(F['row']);self.role='admin';self.permissions={};self.claims={};self.fail_claim=False;self.tamper=False
+    def login(self,*args):return {'access_token':'fixture','expires_in':3600}
+    def access(self,*args):return {'user_id':D['admin'],'email':'admin@example.invalid','role':self.role,'permissions':self.permissions}
+    def call(self,path,token,body,limit=0):
+        if path.endswith('custom_u_proof_staff_135'):
+            p=body['p']
+            if p['op']=='signed':
+                assert hmac.compare_digest(p['signature'],hmac.new(bytes.fromhex(SECRET),('proof-staff135\n'+p['message']).encode(),hashlib.sha256).hexdigest());p=json.loads(p['message'])['payload']
+            if p['op']=='get':return json.dumps({'data':self.row,'images':[F['image']],'current_version':self.row['version'],'emails':[],'responses':[],'revisions':[{'version':1}]}).encode()
+            if p['op']=='save':self.row={**self.row,'data':p['data'],'version':self.row['version']+1};return json.dumps({'data':self.row}).encode()
+            if p['op']=='claim_mail':
+                if self.fail_claim:raise Failure('PROVIDER_UNAVAILABLE')
+                if p['email_id'] in self.claims:return b'{"error":"EMAIL_ALREADY_ATTEMPTED"}'
+                row={**p['packet'],'actor_id':D['admin'],'state':'attempted'};self.claims[p['email_id']]=row
+                if self.tamper:row['subject']='Different'
+                return json.dumps({'data':row}).encode()
+            if p['op']=='settle_mail':self.claims[p['email_id']]['state']=p['state'];return b'{"ok":true}'
+            return b'{"data":[],"unread":0}'
+        if path.endswith('custom_u_proof_customer_135'):
+            p=json.loads(body['envelope']['message']);assert token is None
+            if p['op']=='view':return json.dumps({'data':{**F['packet'],'number':'DP-000001','proof_version':1,'can_respond':True,'is_test':False,'response':None,'reason':None}}).encode()
+            if p['op']=='respond':return json.dumps({'ok':True,'id':F['row']['id']}).encode()
+            if p['op']=='claim_alert':return b'{"data":null}'
+        raise AssertionError(path)
+class Mail:
+    def __init__(self):self.sent=[]
+    def send(self,row):self.sent.append(row);return 'accepted','fake-provider-135',None
+class ProofTests(unittest.TestCase):
+    def setup_app(self,test=False):
+        p=Provider()
+        with patch.dict('os.environ',{'RESEND_API_KEY':'re_fixture_never_send','CUSTOMU_EMAIL_SIGNING_SECRET':SECRET,'CUSTOMU_EMAIL_TEST_MODE':'1' if test else '0'}):
+            a=create_app(p,ORIGIN,'',True,enforce_devices=False);config=Settings()
+        mail=Mail();a.extensions['proof_email_transport']=mail;c=a.test_client();return p,a,c,mail,config
+    def post(self,c,path,data):return c.post(path,json=data,headers={'Origin':ORIGIN},base_url=ORIGIN)
+    def login(self,c):self.assertEqual(self.post(c,'/api/login',{'email':'admin@example.invalid','password':'fixture'}).status_code,200)
+    def preview(self,c):
+        r=self.post(c,'/api/proofs/email-preview',{'id':F['row']['id'],'version':1,'recipient':'client@example.invalid','subject':'Your proof','message':'Please review <script> & logo'});self.assertEqual(r.status_code,200,r.data);return r.json
+    def test_pdf_layout_phone_dimensions_images_and_size(self):
+        for n in [1,2,3,8]:
+            d=copy.deepcopy(F['row']);d['data']['items']*=n;raw=render_proof(d,[F['image']]);self.assertEqual(raw,render_proof(d,[F['image']]));self.assertLess(len(raw),1500000);reader=PdfReader(io.BytesIO(raw));self.assertEqual(len(reader.pages),(n+1)//2)
+            text=' '.join(x.extract_text() for x in reader.pages);self.assertIn('242-676-2328',text);self.assertNotIn('OLD-PHONE',text);self.assertIn('W 33.5 in',text);self.assertIn('H 81 in',text);self.assertEqual(text.count('Retractable banner, with hardware'),n)
+        d=copy.deepcopy(F['row']);d['data']['items']*=3;d['data']['layout']='one';self.assertEqual(len(PdfReader(io.BytesIO(render_proof(d,[F['image']]))).pages),3)
+        for v in ['0','-1','NaN','Infinity','0.0001']:
+            d=copy.deepcopy(F['row']['data']);d['items'][0]['width']=v
+            with self.assertRaises(ValueError):validate_data(d,[F['image']])
+        bad=copy.deepcopy(F['image']);bad['sha256']='0'*64
+        with self.assertRaises(ValueError):validate_data(F['row']['data'],[bad])
+    def test_permissions_and_upload_and_pdf(self):
+        p,a,c,mail,config=self.setup_app();self.assertEqual(c.get('/api/proofs',base_url=ORIGIN).status_code,401);self.login(c)
+        self.assertEqual(c.get('/proofs/new',base_url=ORIGIN).status_code,200);r=c.get('/api/proofs/'+F['row']['id']+'/pdf',base_url=ORIGIN);self.assertEqual(r.status_code,200,r.data);self.assertTrue(r.headers['Content-Disposition'].startswith('inline'))
+        self.assertTrue(c.get('/api/proofs/'+F['row']['id']+'/pdf?download=1',base_url=ORIGIN).headers['Content-Disposition'].startswith('attachment'))
+        p.role='office';p.permissions={'products.view':True,'customers.view':True};self.assertEqual(self.post(c,'/api/proofs/image',{'content_base64':F['image']['content_base64']}).status_code,403);p.permissions['products.edit']=True
+        self.assertEqual(self.post(c,'/api/proofs/image',{'content_base64':F['image']['content_base64']}).status_code,200)
+        self.assertEqual(self.post(c,'/api/proofs/image',{'content_base64':base64.b64encode(b'<svg><script/></svg>').decode()}).status_code,400)
+        self.assertEqual(c.post('/api/proofs/image',json={},base_url=ORIGIN).status_code,403)
+    def test_review_send_exact_packet_and_no_duplicate(self):
+        p,a,c,mail,config=self.setup_app();self.login(c);d=self.preview(c);self.assertEqual(len(mail.sent),0);html=render_proof_email(d['packet']);self.assertIn('&lt;script&gt;',html);self.assertIn('Approve proof',html);self.assertIn('Request changes',html);self.assertIn('Decline proof',html);self.assertEqual(len(d['email_preview']['actions']),3)
+        body={'review_token':d['review_token'],'confirm':False};self.assertEqual(self.post(c,'/api/proofs/email-send',body).status_code,400);body['confirm']=True;r=self.post(c,'/api/proofs/email-send',body);self.assertEqual(r.status_code,200,r.data);self.assertEqual(len(mail.sent),1);self.assertEqual(mail.sent[0]['pdf_base64'],d['packet']['pdf_base64']);self.assertEqual(self.post(c,'/api/proofs/email-send',body).status_code,409);self.assertEqual(len(mail.sent),1)
+        d=self.preview(c);p.row['version']=2;self.assertEqual(self.post(c,'/api/proofs/email-send',{'review_token':d['review_token'],'confirm':True}).status_code,409);self.assertEqual(len(mail.sent),1)
+    def test_uncertain_claim_and_tampered_readback_never_send(self):
+        for field in ['fail_claim','tamper']:
+            p,a,c,mail,config=self.setup_app();self.login(c);d=self.preview(c);setattr(p,field,True);r=self.post(c,'/api/proofs/email-send',{'review_token':d['review_token'],'confirm':True});self.assertIn(r.status_code,(409,503));self.assertEqual(len(mail.sent),0)
+    def test_public_view_is_readonly_and_test_redirect(self):
+        p,a,c,mail,config=self.setup_app(True);token=review_link(config,ORIGIN,F['row']['id']).split('#')[1];r=c.get('/proof-review?response=approved',base_url=ORIGIN);self.assertNotIn(b'workspace-shell',r.data);self.assertEqual(self.post(c,'/api/proof-review/view',{'token':token}).status_code,200);self.assertEqual(len(mail.sent),0);self.assertEqual(self.post(c,'/api/proof-review/view',{'token':'bad'}).status_code,404);self.login(c);d=self.preview(c);self.assertTrue(d['packet']['test_delivery']);self.assertEqual(d['packet']['recipient'],config.test_to)
+    def test_backup_crossrefs(self):
+        s=json.loads(Path('/tmp/proof135_snapshot.json').read_text());validate_proofs(s,True)
+        for mutate in [lambda v:v['versions'].pop(),lambda v:v['assets'][0]['data'].update(sha256='0'*64),lambda v:v['emails'][0].update(pdf_sha256='0'*64),lambda v:v['responses'][0].update(sender_id=F['row']['id']),lambda v:v['mail'].clear()]:
+            bad=copy.deepcopy(s);mutate(bad['digital_proofs'])
+            with self.assertRaises((ValueError,KeyError)):validate_proofs(bad,True)
+if __name__=='__main__':unittest.main()

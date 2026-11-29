@@ -312,6 +312,10 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_staff(app,provider,session,crm_enabled,ROOT,Failure)
     from quote_response_api import install as install_quote_responses
     install_quote_responses(app,provider,session,crm_enabled,ROOT,Failure,origin)
+    from proof_api import install as install_proofs
+    install_proofs(app,provider,session,crm_enabled,ROOT,Failure,origin)
+    from proof_response_api import install as install_proof_responses
+    install_proof_responses(app,provider,session,crm_enabled,ROOT,Failure,origin)
     from email_api import install as install_email
     install_email(app,provider,session,crm_enabled,ROOT,Failure)
     from opening_api import install as install_opening

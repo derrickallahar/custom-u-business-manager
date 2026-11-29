@@ -29,6 +29,7 @@
       ['Products & proposals',[
         ['Products & pricing','/products','◈',enabled&&can('products.view')],
         ['Client mockups','/mockups','▣',enabled&&can('products.view')&&can('customers.view')],
+        ['Digital proofs','/proofs','▧',enabled&&can('products.view')&&can('customers.view')],
         ['Client catalogues','/catalogues','▤',enabled&&can('products.view')&&can('customers.view')]]],
       ['Administration',[
         ['Reminders','/reminders','◷',enabled&&admin()],['Staff & access','/staff','♙',enabled&&admin()],['Admin controls','/admin-controls','⚙',enabled&&admin()],

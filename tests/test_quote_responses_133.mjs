@@ -1,4 +1,5 @@
 import {db,who,valid,admin,staff,manager,customer,line} from './test_documents_131.mjs';
+import {fileURLToPath} from 'node:url';import {resolve} from 'node:path';
 import fs from 'node:fs';import assert from 'node:assert/strict';import {randomUUID,createHmac} from 'node:crypto';
 const secret='a'.repeat(64),hmac=text=>createHmac('sha256',Buffer.from(secret,'hex')).update(text).digest('hex');
 await db.exec(`RESET ROLE;
@@ -45,4 +46,5 @@ const revoked=await fixture();const revResult=await respond(revoked);await db.ex
 await who(manager);assert.equal((await staffRpc({op:'notifications'})).error,'ACCESS_DENIED');await who(staff,'no');assert.equal((await staffRpc({op:'notifications'})).error,'ACCESS_DENIED');await who(admin);const snap=(await db.query('SELECT public.custom_u_workspace_snapshot_133() r')).rows[0].r;assert.equal(snap.quote_responses.responses.length,6);assert.equal(snap.quote_responses.manager_audit.length,1);
 fs.writeFileSync('/tmp/quote133_snapshot.json',JSON.stringify(snap));
 await db.exec('RESET ROLE');const emails=(await db.query('SELECT to_jsonb(e) r FROM custom_u_production.email_deliveries_109 e')).rows.map(x=>x.r);const quotes=(await db.query('SELECT to_jsonb(q) r FROM custom_u_production.quotes_097 q')).rows.map(x=>x.r);fs.writeFileSync('/tmp/quote133_cases.json',JSON.stringify({admin,staff,manager,f,emails,quotes,extension:snap.quote_responses}));
-console.log('PASS: private signed review, explicit approval/changes/decline, repeat/conflict handling, revision/expiry, admin+manager+sender routing/dedup, test isolation, notification ownership, network and revoked-user gates, one-time outbox claim, uncertainty, snapshot/replay.');await db.close();
+console.log('PASS: private signed review, explicit approval/changes/decline, repeat/conflict handling, revision/expiry, admin+manager+sender routing/dedup, test isolation, notification ownership, network and revoked-user gates, one-time outbox claim, uncertainty, snapshot/replay.');if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await db.close();
+export {db,who,valid,admin,staff,manager,customer};

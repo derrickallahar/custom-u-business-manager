@@ -1,7 +1,7 @@
 """Shared interface assets for the existing authenticated application pages."""
 from flask import request
 
-PAGES = frozenset(('/quote-responses','/inventory','/', '/customers', '/quotes', '/invoices', '/payments',
+PAGES = frozenset(('/proofs','/proof-responses','/quote-responses','/inventory','/', '/customers', '/quotes', '/invoices', '/payments',
     '/credits', '/statements', '/jobs', '/products', '/mockups', '/catalogues',
     '/account', '/hr', '/team', '/staff', '/admin-controls', '/reminders', '/legacy-balances', '/opening-balances',
     '/quotes/carryover', '/customers/import', '/customers/reviewed-import', '/products/csv-import', '/products/bulk-pricing',
@@ -21,7 +21,7 @@ def install(app, root):
     @app.get('/<feature>/new')
     def creation_page(feature):
         from flask import abort
-        if feature not in ('quotes','invoices','mockups','catalogues','jobs','customers'):abort(404)
+        if feature not in ('proofs','quotes','invoices','mockups','catalogues','jobs','customers'):abort(404)
         return app.response_class((root/'static'/(feature+'.html')).read_bytes(),mimetype='text/html')
 
     @app.get('/workspace-assets/<path:name>')
@@ -44,6 +44,7 @@ def install(app, root):
                          '<link rel="stylesheet" href="/workspace-assets/team-chat.css?v=116.1">'
                          '<script src="/workspace-assets/team-chat.js?v=116.1" defer></script>'
                          '<script src="/team-notifications.js?v=116.1" defer></script>'
-                         '<script src="/quote-response-alerts.js?v=133" defer></script>')
+                         '<script src="/quote-response-alerts.js?v=133" defer></script>'
+                         '<script src="/proof-response-alerts.js?v=135" defer></script>')
             response.set_data(html.replace('</head>', additions + '</head>', 1))
         return response
