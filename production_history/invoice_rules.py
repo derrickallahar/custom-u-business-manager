@@ -37,7 +37,11 @@ def validate_invoice_document(r):
     else:
         need(q['status'] in ('draft','issued') and r['quote_id']==q['id'] and r['quote_version']==q['version'])
         if 'original_quote_data' in q:validate_saved_quote(q['original_quote_data'])
-    need(normalize_details(r['details'],q['data'])==r['details']);need(type(r['is_test']) is bool and r['status'] in ('draft','issued'))
+        if 'original_quote_party' in q:
+            need(isinstance(q['original_quote_party'],dict) and set(q['original_quote_party'])=={'customer_id','contact_id','customer_snapshot','contact_snapshot'})
+            need(type(q.get('customer_version')) is int and q['customer_version']>0)
+            need(q.get('contact_version') is None if q['contact_id'] is None else type(q.get('contact_version')) is int and q['contact_version']>0)
+    need(normalize_details(r['details'],q['data'])==r['details']);need(type(r['is_test']) is bool and r['status'] in ('draft','issued','deleted'))
     if r['status']=='issued':
         need(bool(q['seller_snapshot']['tax_id'].strip()) and '' not in r['details']['tax_codes'])
         if r['details']['document_type']=='vat_invoice':need(bool(r['details']['billing_address']) and bool(r['details']['billing_tax_id']))

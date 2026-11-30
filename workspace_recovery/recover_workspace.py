@@ -9,6 +9,7 @@ from backup_codec import encrypt as encrypt_crm
 from workspace_codec import decrypt,parse,MAX_BYTES
 from quote_rules import normalize_profile,validate_saved_quote
 from admin_control_rules import number_ok,validate_admin_controls
+from document_change_rules import original_quote,transition,requires_metadata,validate_document_changes
 from invoice_rules import validate_invoice_document
 from payment_rules import validate_payments
 from adjustment_rules import validate_adjustments
@@ -46,7 +47,7 @@ def party(d,kind):
 def quote_record(r,crm):
     require(isinstance(r,dict) and set(r)=={'id','serial','number','status','version','customer_id','contact_id','customer_snapshot','contact_snapshot','seller_snapshot','data','created_at','updated_at'})
     uid(r['id']);timestamps(r);require(type(r['serial']) is int and 1<=r['serial']<=99999999 and number_ok(r['number'],r['serial'],'quote'))
-    require(r['status'] in ('draft','issued'));uid(r['customer_id'])
+    require(r['status'] in ('draft','issued','deleted'));uid(r['customer_id'])
     require(r['customer_id'] in crm and crm[r['customer_id']]['kind']=='customer');party(r['customer_snapshot'],'customer')
     if r['contact_id'] is not None:
         uid(r['contact_id']);require(r['contact_id'] in crm and crm[r['contact_id']]['kind']=='contact' and crm[r['contact_id']]['customer_id']==r['customer_id']);party(r['contact_snapshot'],'contact')
@@ -75,8 +76,9 @@ def validate_097(obj):
         else:
             require(after['version']==before['version']+1 and after['created_at']==before['created_at'])
             if a['entity']=='quote':
-                require(before['status'] in ('draft','issued') and after['number']==before['number'] and after['serial']==before['serial'] and after['seller_snapshot']==before['seller_snapshot'])
-                if before['status']=='issued':
+                require(before['status'] in ('draft','issued','deleted') and after['number']==before['number'] and after['serial']==before['serial'] and after['seller_snapshot']==before['seller_snapshot'])
+                if transition('quote',before,after):pass
+                elif before['status']=='issued':
                     require(after['status']=='issued')
                     require({k:v for k,v in after.items() if k not in ('data','version','updated_at')}=={k:v for k,v in before.items() if k not in ('data','version','updated_at')})
                 elif after['status']=='issued':
@@ -100,14 +102,14 @@ def validate_098(obj):
         uid(r['id']);timestamps(r);require(type(r['serial']) is int and 1<=r['serial']<=99999999)
         require(number_ok(r['number'],r['serial'],'invoice',r['is_test']));validate_invoice_document(r)
         if r['quote_id'] is not None:
-            q=dict(r['quote_snapshot'])
-            if 'original_quote_data' in q:q['data']=q.pop('original_quote_data')
+            q=original_quote(r['quote_snapshot'])
             require(q==quotes.get((r['quote_id'],r['quote_version'])))
-        else:
+        if r['quote_id'] is None or 'original_quote_party' in r['quote_snapshot']:
             q=r['quote_snapshot'];c=crm_versions.get((q['customer_id'],q['customer_version']));require(c is not None and c['kind']=='customer' and c['data']==q['customer_snapshot']);party(q['customer_snapshot'],'customer')
             if q['contact_id'] is not None:
                 c=crm_versions.get((q['contact_id'],q['contact_version']));require(c is not None and c['kind']=='contact' and c['customer_id']==q['customer_id'] and c['data']==q['contact_snapshot']);party(q['contact_snapshot'],'contact')
-            seller=seller_versions.get(q['seller_version']);require(seller is not None and seller['data']==q['seller_snapshot'])
+            if r['quote_id'] is None:
+                seller=seller_versions.get(q['seller_version']);require(seller is not None and seller['data']==q['seller_snapshot'])
     records={};numbers=set();sources=set()
     for r in obj['invoices']:
         invoice(r);require(r['id'] not in records and r['number'] not in numbers and (r['quote_id'] is None or (r['quote_id'],r['is_test']) not in sources))
@@ -119,7 +121,9 @@ def validate_098(obj):
         require(a['invoice_id'] in records);before=a['before_record'];after=a['after_record'];require(before==latest.get(a['invoice_id']));invoice(after);require(after['id']==a['invoice_id'])
         if before is None:require(after['version']==1 and after['status']=='draft')
         else:
-            require(before['status'] in ('draft','issued') and after['version']==before['version']+1)
+            require(before['status'] in ('draft','issued','deleted') and after['version']==before['version']+1)
+            if transition('invoice',before,after):
+                latest[a['invoice_id']]=after;continue
             mutable=('details','status','version','updated_at')+ (('quote_snapshot',) if after['quote_id'] is None else ()) if after['status']=='draft' else ('status','version','updated_at')
             if before['status']=='issued':
                 require(after['status']=='issued')
@@ -208,20 +212,24 @@ def validate_111(obj):
     validate_110({**{k:v for k,v in obj.items() if k not in fields},'format':'custom-u-workspace-snapshot-110'})
     validate_legacy(obj);return obj
 
-def validate(obj):
+def validate(obj,document_changes_checked=False):
+    if not document_changes_checked and isinstance(obj,dict):
+        validate_document_changes(obj)
+        if 'document_actions_142' in obj:
+            validate({k:v for k,v in obj.items() if k!='document_actions_142'},True);return obj
     if isinstance(obj,dict) and 'digital_proofs' in obj:
         from proof_rules import validate_proofs
         validate_proofs(obj)
-        validate({k:v for k,v in obj.items() if k!='digital_proofs'})
+        validate({k:v for k,v in obj.items() if k!='digital_proofs'},document_changes_checked)
         return obj
     if isinstance(obj,dict) and 'quote_responses' in obj:
         from quote_response_rules import validate_quote_responses
         validate_quote_responses(obj)
-        validate({k:v for k,v in obj.items() if k!='quote_responses'})
+        validate({k:v for k,v in obj.items() if k!='quote_responses'},document_changes_checked)
         return obj
     if isinstance(obj,dict) and obj.get('format')=='custom-u-workspace-snapshot-118':
         validate_admin_controls(obj)
-        validate({**{k:v for k,v in obj.items() if k!='admin_controls'},'format':'custom-u-workspace-snapshot-114'})
+        validate({**{k:v for k,v in obj.items() if k!='admin_controls'},'format':'custom-u-workspace-snapshot-114'},document_changes_checked)
         return obj
     if not isinstance(obj,dict) or obj.get('format') not in ('custom-u-workspace-snapshot-112','custom-u-workspace-snapshot-113','custom-u-workspace-snapshot-114'):return validate_111(obj)
     fields={'reminder_settings','reminder_deliveries','reminder_audit'}
@@ -243,6 +251,7 @@ def restore(blob,password,parent,*,progress=None):
     folder,crm_report=restore_crm(encrypt_crm(canonical(snapshot['crm']).encode(),password),password,parent)
     database=folder/'recovered_crm.sqlite'
     with closing(sqlite3.connect(database)) as db:
+        db.execute('CREATE TABLE document_actions_backup(id INTEGER PRIMARY KEY CHECK(id=1),record_json TEXT NOT NULL)')
         db.execute('CREATE TABLE digital_proof_backup(id INTEGER PRIMARY KEY CHECK(id=1),record_json TEXT NOT NULL)')
         db.execute('CREATE TABLE quote_response_backup(id INTEGER PRIMARY KEY CHECK(id=1),record_json TEXT NOT NULL)')
         db.execute('CREATE TABLE admin_controls_backup(id INTEGER PRIMARY KEY CHECK(id=1),record_json TEXT NOT NULL)')
@@ -255,6 +264,7 @@ def restore(blob,password,parent,*,progress=None):
         db.executescript('CREATE TABLE product_sources(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_source_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_images(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_image_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);')
         db.executescript('CREATE TABLE products(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE product_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE quote_profile(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE quotes(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE quote_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE workspace_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);CREATE TABLE invoices(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE invoice_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE payments(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE payment_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE credits(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE refunds(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE adjustment_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE staff_access(user_id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE staff_members(user_id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE staff_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE jobs(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE job_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE artwork_files(id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE artwork_heads(job_id TEXT PRIMARY KEY,record_json TEXT NOT NULL);CREATE TABLE artwork_audit(id INTEGER PRIMARY KEY,record_json TEXT NOT NULL);')
         with db:
+            if 'document_actions_142' in snapshot:db.execute('INSERT INTO document_actions_backup VALUES (1,?)',(canonical(snapshot['document_actions_142']),))
             if 'digital_proofs' in snapshot:db.execute('INSERT INTO digital_proof_backup VALUES (1,?)',(canonical(snapshot['digital_proofs']),))
             if 'quote_responses' in snapshot:db.execute('INSERT INTO quote_response_backup VALUES (1,?)',(canonical(snapshot['quote_responses']),))
             if 'admin_controls' in snapshot:db.execute('INSERT INTO admin_controls_backup VALUES (1,?)',(canonical(snapshot['admin_controls']),))
@@ -383,6 +393,8 @@ def restore(blob,password,parent,*,progress=None):
     if has_adjustments:
         for obj in (snapshot,loaded):
             for table in ('credits','refunds','adjustment_audit'):obj[table].sort(key=lambda r:r['id'])
+    if 'document_actions_142' in snapshot:
+        with closing(sqlite3.connect(database)) as db:loaded['document_actions_142']=json.loads(db.execute('SELECT record_json FROM document_actions_backup WHERE id=1').fetchone()[0])
     if 'digital_proofs' in snapshot:
         with closing(sqlite3.connect(database)) as db:loaded['digital_proofs']=json.loads(db.execute('SELECT record_json FROM digital_proof_backup WHERE id=1').fetchone()[0])
     if 'quote_responses' in snapshot:

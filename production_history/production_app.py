@@ -311,6 +311,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_import(app,provider,session,crm_enabled,ROOT,Failure,reviewed=True)
     from quote_api import install as install_quotes
     install_quotes(app,provider,session,crm_enabled,ROOT,Failure)
+    from document_actions_api import install as install_document_actions
+    install_document_actions(app,provider,session,crm_enabled,ROOT,Failure)
     from invoice_api import install as install_invoices
     install_invoices(app,provider,session,crm_enabled,ROOT,Failure)
     from payment_api import install as install_payments

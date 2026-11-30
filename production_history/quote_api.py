@@ -64,7 +64,7 @@ def install(app,provider,session,enabled,root,failure):
             now=time.monotonic();owner=hashlib.sha256(rec['token'].encode()).hexdigest()
             if now-last.get(owner,-100)<30:raise failure('BACKUP_WAIT_30_SECONDS',429)
             last.clear();last[owner]=now
-            raw=provider.call('/rest/v1/rpc/custom_u_workspace_snapshot_135',rec['token'],{},limit=MAX_BYTES)
+            raw=provider.call('/rest/v1/rpc/custom_u_workspace_snapshot_142',rec['token'],{},limit=MAX_BYTES)
             obj=parse(raw)
             if not isinstance(obj,dict):raise failure('INVALID_BACKUP_RESPONSE')
             if 'error' in obj:raise failure(obj['error'],403 if obj['error']=='ACCESS_DENIED' else 503)
@@ -72,7 +72,8 @@ def install(app,provider,session,enabled,root,failure):
             from admin_control_rules import validate_admin_controls
             from quote_response_rules import validate_quote_responses
             from proof_rules import validate_proofs
-            try:validate_admin_controls(obj);validate_quote_responses(obj,required=True);validate_proofs(obj,required=True)
+            from document_change_rules import validate_document_changes
+            try:validate_admin_controls(obj);validate_quote_responses(obj,required=True);validate_proofs(obj,required=True);validate_document_changes(obj,required=True)
             except (ValueError,KeyError,TypeError):raise failure('ADMIN_CONTROLS_SAVED_CHECK_FAILED',409) from None
             from opening_rules import validate_opening
             from legacy_rules import validate_legacy

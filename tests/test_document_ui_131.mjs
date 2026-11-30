@@ -22,6 +22,7 @@ async function boot(area,role='admin',permission=true){
   else throw Error('Unexpected request '+url+' '+JSON.stringify(body));
   return {ok:true,status:200,json:async()=>structuredClone(result)};
  };
+ w.eval(fs.readFileSync('production_history/static/document-actions.js','utf8'));
  w.eval(fs.readFileSync('production_history/static/document-downloads.js','utf8'));
  w.eval(fs.readFileSync('production_history/static/'+area+'.js','utf8'));
  for(let n=0;n<10;n++)await tick();

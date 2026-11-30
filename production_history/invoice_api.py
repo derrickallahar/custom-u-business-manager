@@ -75,6 +75,6 @@ def install(app,provider,session,enabled,root,failure):
         from quote_print import render_quote
         invoice=rpc({'op':'get','id':ident})['data']
         if invoice['quote_id'] is None:raise failure('NOT_FOUND',404)
-        quote=dict(invoice['quote_snapshot'])
-        if 'original_quote_data' in quote:quote['data']=quote.pop('original_quote_data')
+        from document_change_rules import original_quote
+        quote=original_quote(invoice['quote_snapshot'])
         return app.response_class(render_quote(quote),mimetype='text/html')

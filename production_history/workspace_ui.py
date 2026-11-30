@@ -1,7 +1,7 @@
 """Shared interface assets for the existing authenticated application pages."""
 from flask import request
 
-PAGES = frozenset(('/proofs','/proof-responses','/quote-responses','/inventory','/', '/customers', '/quotes', '/invoices', '/payments',
+PAGES = frozenset(('/deleted-documents','/proofs','/proof-responses','/quote-responses','/inventory','/', '/customers', '/quotes', '/invoices', '/payments',
     '/credits', '/statements', '/jobs', '/products', '/mockups', '/catalogues',
     '/account', '/hr', '/team', '/staff', '/admin-controls', '/reminders', '/legacy-balances', '/opening-balances',
     '/quotes/carryover', '/customers/import', '/customers/reviewed-import', '/products/csv-import', '/products/bulk-pricing',
