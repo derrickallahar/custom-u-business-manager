@@ -7,6 +7,7 @@ from workspace_codec import parse
 from email_delivery import Settings,Resend,address,clean,identifier,checked_pdf,canonical,MAX_PDF
 from document_pdf import render_document
 from catalogue_pdf import render_catalogue
+from email_signature import current_sender,footer,split_signature,email_parts
 
 AREAS={'quote':'quotes','invoice':'invoices','catalogue':'products'}
 def key_check(value,pattern):
@@ -79,6 +80,8 @@ def install(app,provider,session,enabled,root,failure):
     def email_page():return app.response_class((root/'static/email.html').read_bytes(),mimetype='text/html')
     @app.get('/email.js')
     def email_script():return app.response_class((root/'static/email.js').read_bytes(),mimetype='text/javascript')
+    @app.get('/email-signature.js')
+    def email_signature_script():return app.response_class((root/'static/email-signature.js').read_bytes(),mimetype='text/javascript')
     @app.get('/api/email/context')
     def email_context():
         kind=request.args.get('kind');ident=valid(identifier,request.args.get('id'));rec,me=gate(kind)
@@ -102,10 +105,10 @@ def install(app,provider,session,enabled,root,failure):
                 except (ValueError,TypeError,KeyError):setup_code='EMAIL_DATABASE_RESPONSE_INVALID'
             setup_checks['database']=setup_code
         checked(rec,kind)
-        return jsonify(build='109.1',setup_code=setup_code,setup_checks=setup_checks,kind=kind,id=ident,number=number,version=r['version'],ready=ready,send_allowed=permitted(me,kind,True),configured=configured,test_delivery=test,
+        return jsonify(build='141',setup_code=setup_code,setup_checks=setup_checks,kind=kind,id=ident,number=number,version=r['version'],ready=ready,send_allowed=permitted(me,kind,True),configured=configured,test_delivery=test,
           recipient=(config.test_to if config else '') if test else contact.get('email') or buyer.get('email') or '',sender=config.sender if config else '',reply_to=config.reply_to if config else '',
           subject=('TEST - ' if test else '')+'Custom U '+kind.title()+': '+number,
-          message='Hello,\n\nPlease find your '+kind+' attached for review.\n\nKind regards,\nCustom U',test_recipient=config.test_to if config else '')
+          message='Hello,\n\nPlease find your '+kind+' attached for review.\n\nKind regards,',test_recipient=config.test_to if config else '')
     @app.get('/api/email/history')
     def email_history():
         kind=request.args.get('kind');rec,_=gate(kind);ident=valid(identifier,request.args.get('id'))
@@ -122,7 +125,7 @@ def install(app,provider,session,enabled,root,failure):
         if set(data)!={'kind','id','recipient','subject','message'}:raise failure('INVALID_REQUEST',400)
         kind=data['kind'];rec,me=gate(kind,True)
         if not config or not config.ready:raise failure('EMAIL_NOT_CONFIGURED',409)
-        ident=valid(identifier,data['id']);to=valid(address,data['recipient']);subject=valid(clean,data['subject'],160,True);message=valid(clean,data['message'],3400 if kind=='quote' else 3900)
+        ident=valid(identifier,data['id']);to=valid(address,data['recipient']);subject=valid(clean,data['subject'],160,True);message=valid(clean,data['message'],2800)
         call(rec,{'op':'health'},True,me)
         if not memory_lock.acquire(False):raise failure('EMAIL_PREVIEW_BUSY',429)
         try:r,_,raw=source(rec,kind,ident,True)
@@ -136,11 +139,11 @@ def install(app,provider,session,enabled,root,failure):
         if test:
             if not subject.startswith('TEST - '):subject='TEST - '+subject
             message='TEST DELIVERY - for internal checking only.\n\n'+message
+        message+=footer(current_sender(provider,rec,me,failure))
         subject=valid(clean,subject,160,True);number=r.get('number',r.get('title','Catalogue'))
         packet={'id':email_id,'kind':kind,'document_id':ident,'document_version':r['version'],'document_number':number,'recipient':to,'subject':subject,'message':message,'sender':config.sender,'reply_to':config.reply_to,'test_delivery':bool(test),'pdf_sha256':hashlib.sha256(raw).hexdigest(),'pdf_filename':'CustomU_'+kind+'_'+ident+'.pdf'}
         checked(rec,kind,True)
-        from quote_email import quote_email_parts
-        return jsonify(review_token=config.review(packet,rec['token']),pdf_base64=base64.b64encode(raw).decode(),data=packet,email_preview=quote_email_parts(packet))
+        return jsonify(review_token=config.review(packet,rec['token']),pdf_base64=base64.b64encode(raw).decode(),data=packet,email_preview=email_parts(packet))
     @app.post('/api/email/send')
     def email_send():
         data=values()
@@ -156,6 +159,7 @@ def install(app,provider,session,enabled,root,failure):
         for old in history:
             if old['id']==packet['id']:
                 checked(rec,kind,True);return jsonify(data=old,existing=True)
+        if split_signature(packet['message'])[1]!=current_sender(provider,rec,me,failure):raise failure('EMAIL_REVIEW_EXPIRED',409)
         if not memory_lock.acquire(False):raise failure('EMAIL_PREVIEW_BUSY',429)
         try:r,_,raw=source(rec,kind,packet['document_id'],True)
         finally:memory_lock.release()

@@ -18,11 +18,11 @@ class Buttons(unittest.TestCase):
         return {**r.json['data'],'pdf_base64':r.json['pdf_base64']},r.json
     def test_three_safe_actions_and_preview(self):
         row,preview=self.packet('Hello <script>alert(1)</script>\nA & B "quote"');html=render_quote_email(row);links=Links(html)
-        self.assertEqual(len(links.links),3);self.assertNotIn('script',links.tags);self.assertNotIn('form',links.tags);self.assertIn('&lt;script&gt;',html)
-        for url,choice in zip(links.links,['approved','changes_requested','declined']):
+        self.assertEqual(len(links.links),6);self.assertNotIn('script',links.tags);self.assertNotIn('form',links.tags);self.assertIn('&lt;script&gt;',html)
+        for url,choice in zip(links.links[:3],['approved','changes_requested','declined']):
             parsed=urlsplit(url);self.assertEqual(parsed.netloc,urlsplit(ORIGIN).netloc);self.assertEqual(parsed.path,'/quote-review');self.assertEqual(parse_qs(parsed.query),{'response':[choice]});self.assertTrue(parsed.fragment.startswith(row['id']+'.'))
-        self.assertEqual([x['url'] for x in preview['email_preview']['actions']],links.links)
-        self.assertEqual(preview['email_preview']['message'],'Hello <script>alert(1)</script>\nA & B "quote"');self.assertIn('custom-u-logo.png',html)
+        self.assertEqual([x['url'] for x in preview['email_preview']['actions']],links.links[:3])
+        self.assertEqual(preview['email_preview']['message'],'Hello <script>alert(1)</script>\nA & B "quote"');self.assertIn('custom-u-logo.png',html);self.assertIn('https://www.custom-u.com',html)
         self.assertEqual(html,render_quote_email(row));self.assertIn('Your quote is attached',html)
     def test_no_wrong_document_or_fabricated_link(self):
         row,_=self.packet()
@@ -39,6 +39,6 @@ class Buttons(unittest.TestCase):
             def open(self,request,timeout):sent.append(request);return Reply()
         transport=Resend('re_never_used');transport.opener=Opener()
         self.assertEqual(transport.send(row)[0],'accepted');self.assertEqual(row,before);body=json.loads(sent[0].data)
-        self.assertEqual(body['html'],render_quote_email(row));self.assertEqual(body['text'],row['message']);self.assertEqual(body['attachments'],[{'filename':row['pdf_filename'],'content':row['pdf_base64']}]);self.assertEqual(sent[0].get_header('Idempotency-key'),'customu109/'+row['id'])
-        transport.send({**row,'kind':'invoice'});self.assertNotIn('html',json.loads(sent[1].data))
+        self.assertEqual(body['html'],render_quote_email(row));self.assertEqual(body['text'],row['message']);self.assertEqual(body['attachments'][0],{'filename':row['pdf_filename'],'content':row['pdf_base64']});self.assertEqual(body['attachments'][1]['content_id'],'custom-u-logo');self.assertEqual(sent[0].get_header('Idempotency-key'),'customu109/'+row['id'])
+        transport.send({**row,'kind':'invoice'});self.assertIn('html',json.loads(sent[1].data))
 if __name__=='__main__':unittest.main()

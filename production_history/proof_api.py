@@ -5,6 +5,7 @@ from email_delivery import Settings,Resend,canonical,identifier,checked_pdf,addr
 from staff_access import can
 from product_images import encode_image,MAX_INPUT
 from proof_data import validate_data
+from email_signature import current_sender,footer
 from proof_pdf import render_proof
 from proof_email import INTRO,ENDING,proof_email_parts
 from proof_response_api import signature,review_link
@@ -62,7 +63,6 @@ def install(app,provider,session,enabled,root,failure,origin):
     def proof_save():
         _,me=gate('products.edit');b=body(6200000)
         if set(b)!={'id','version','customer_id','data','images'}:raise failure('INVALID_REQUEST',400)
-        if me.get('role')!='admin' and isinstance(b['data'],dict) and not b['data'].get('prepared_title'):raise failure('STAFF_TITLE_REQUIRED',409)
         if not lock.acquire(blocking=False):raise failure('PROOF_BUSY',429)
         try:
             try:
@@ -81,11 +81,12 @@ def install(app,provider,session,enabled,root,failure,origin):
     def ready():
         if not config or not config.ready:raise failure('EMAIL_NOT_CONFIGURED',409)
     def packet_for(fields):
+        rec,me=gate('products.send');sender=current_sender(provider,rec,me,failure)
         d=rpc({'op':'get','id':fields['id']},'products.send');row=d['data']
         if row['version']!=fields['version']:raise failure('VERSION_CONFLICT',409)
         packet={**pdf(row,d['images']),'kind':'proof','id':fields['email_id'],'document_id':row['id'],'document_version':row['version'],'document_number':row['number'],
             'recipient':config.test_to if config.test_mode else address(fields['recipient']),'sender':config.sender,'reply_to':config.reply_to,'subject':('[TEST] ' if config.test_mode else '')+clean(fields['subject'],180,True),'test_delivery':config.test_mode,
-            'message':clean(fields['message'],3000)+INTRO+review_link(config,origin,fields['email_id'])+ENDING}
+            'message':clean(fields['message'],2800)+INTRO+review_link(config,origin,fields['email_id'])+ENDING+footer(sender)}
         return packet
     @app.post('/api/proofs/email-preview')
     def proof_email_preview():

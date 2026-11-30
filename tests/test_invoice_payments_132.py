@@ -15,6 +15,7 @@ class Provider:
     def login(self,*args):return {'access_token':'fixture-token','expires_in':3600}
     def access(self,*args):return {'user_id':F['admin'],'email':'test@example.invalid','role':self.role,'permissions':self.permissions}
     def call(self,path,token,body,limit=0):
+        if path.endswith('custom_u_document_sender_141'):return json.dumps({'user_id':F['admin'],'name':'Fixture Sender','title':'General Manager','email':'test@example.invalid'}).encode()
         p=body['payload'];self.calls.append((path,p))
         if 'custom_u_invoices_114' in path:return json.dumps(self.result).encode()
         if 'custom_u_quotes_097' in path:return json.dumps({'data':F['beforeQuote']}).encode()

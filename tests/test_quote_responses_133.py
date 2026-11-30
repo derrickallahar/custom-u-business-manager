@@ -13,6 +13,7 @@ class Provider:
     def login(self,*args):return {'access_token':'fixture','expires_in':3600}
     def access(self,*args):return {'user_id':F['admin'],'email':'admin@example.invalid','role':self.role,'permissions':self.permissions}
     def call(self,path,token,body,limit=0):
+        if path.endswith('custom_u_document_sender_141'):return json.dumps({'user_id':F['admin'],'name':'Fixture Sender','title':'General Manager','email':'admin@example.invalid'}).encode()
         self.calls.append((path,body))
         if path.endswith('custom_u_quote_customer_133'):
             self.assert_anon=token is None;e=body['envelope'];assert hmac.compare_digest(e['signature'],hmac.new(bytes.fromhex(SECRET),('quote-rpc133\n'+e['message']).encode(),hashlib.sha256).hexdigest());p=json.loads(e['message'])

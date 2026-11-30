@@ -71,7 +71,11 @@ class Resend:
         if row.get('kind')=='proof':
             from proof_email import render_proof_email
             html=render_proof_email(row)
-        if html is not None:body['html']=html
+        from email_signature import render_document_email,split_signature,logo_attachment
+        if html is None:html=render_document_email(row)
+        if html is not None:
+            body['html']=html
+            if split_signature(row.get('message',''))[1]:body['attachments'].append(logo_attachment())
         req=http.Request('https://api.resend.com/emails',data=canonical(body).encode(),headers={'Authorization':'Bearer '+self.key,'Content-Type':'application/json','Idempotency-Key':'customu109/'+row['id'],'User-Agent':'CustomU/109'},method='POST')
         try:
             with self.opener.open(req,timeout=20) as response:

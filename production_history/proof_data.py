@@ -6,7 +6,8 @@ from product_images import checked_bytes
 
 def validate_data(data,images):
     if not isinstance(data,dict) or set(data)!={'title','prepared_by','prepared_title','prepared_email','date','layout','notes','items'}:raise ValueError('INVALID_PROOF')
-    out={k:clean(data[k],n,True) for k,n in [('title',160),('prepared_by',100),('prepared_title',120)]}
+    out={k:clean(data[k],n,True) for k,n in [('title',160),('prepared_by',100)]}
+    out['prepared_title']=clean(data['prepared_title'],120,True) if data['prepared_title']!='' else ''
     out['prepared_email']=address(data['prepared_email'])
     from datetime import date
     out['date']=date.fromisoformat(data['date']).isoformat()

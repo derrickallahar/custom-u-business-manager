@@ -1,6 +1,7 @@
 """HTML quote actions derived from the retained, server-generated review link."""
 import re
 from html import escape
+from email_signature import split_signature,signature_html
 from urllib.parse import urlsplit,urlunsplit
 
 INTRO='\n\nReview this quote and approve, request changes or decline:\n'
@@ -9,13 +10,13 @@ ACTIONS=(('approved','Approve quote','#b72030','#ffffff'),('changes_requested','
 
 def quote_email_parts(row):
     if row.get('kind')!='quote':return None
-    message=row.get('message','')
+    message,sender=split_signature(row.get('message',''))
     if not isinstance(message,str) or INTRO not in message or not message.endswith(ENDING):return None
     intro,tail=message.rsplit(INTRO,1);link=tail[:-len(ENDING)]
     if not re.fullmatch(r'https://[A-Za-z0-9][A-Za-z0-9.:-]*/quote-review#'+re.escape(str(row.get('id','')))+r'\.[a-f0-9]{64}',link):return None
     url=urlsplit(link)
     actions=[{'label':label,'url':urlunsplit((url.scheme,url.netloc,url.path,'response='+decision,url.fragment)),'background':background,'color':color} for decision,label,background,color in ACTIONS]
-    return {'message':intro,'actions':actions,'origin':urlunsplit((url.scheme,url.netloc,'','','')),'number':str(row.get('document_number','')),'test':row.get('test_delivery') is True}
+    return {'message':intro,'signature':sender,'actions':actions,'origin':urlunsplit((url.scheme,url.netloc,'','','')),'number':str(row.get('document_number','')),'test':row.get('test_delivery') is True}
 
 def render_quote_email(row):
     parts=quote_email_parts(row)
@@ -33,4 +34,4 @@ def render_quote_email(row):
       '<p style="line-height:25px">Your quote is attached. After reviewing it, choose your response:</p>'
       '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">'+buttons+'</table>'
       '<p style="font-size:14px;line-height:22px;color:#606772">Each button opens a short confirmation page. Choose Request changes to add your notes. Your response is recorded only when you confirm it on that page.</p>'
-      '</td></tr></table></td></tr></table></body></html>')
+      +signature_html(parts['signature'])+'</td></tr></table></td></tr></table></body></html>')
