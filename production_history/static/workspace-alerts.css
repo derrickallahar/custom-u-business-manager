@@ -1,0 +1,7 @@
+.cu-alert-controls{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;background:#fff;border:1px solid #dedee4;border-left:4px solid #b72030;border-radius:10px;padding:12px 16px;margin:0 0 14px;color:#242832;font:14px/1.4 Arial,sans-serif}
+.cu-alert-controls span{flex:1;min-width:180px}.cu-alert-controls[data-unread=true] span{font-weight:700;color:#a81429}.cu-alert-controls small{flex-basis:100%;color:#626772;font-size:12px}
+.cu-alert-controls button{width:auto;margin:0;padding:8px 12px;min-height:36px;font:inherit;color:#a81429;background:#fff;border:1px solid #c5c9d1;border-radius:8px;cursor:pointer}.cu-alert-controls button:focus-visible{outline:3px solid #eaa3ad;outline-offset:2px}
+.cu-has-alert{animation:cu-attention-pulse 2.8s ease-in-out infinite;outline:2px solid #bf233a;outline-offset:3px;border-radius:5px}
+@keyframes cu-attention-pulse{0%,100%{outline-color:#bf233a;box-shadow:0 0 0 0 #bf233a33}50%{outline-color:#e9a4ae;box-shadow:0 0 0 5px #bf233a10}}
+@media(prefers-reduced-motion:reduce){.cu-has-alert{animation:none;outline:3px solid #bf233a}}
+@media print{.cu-alert-controls{display:none!important}.cu-has-alert{animation:none;outline:none;box-shadow:none}}
