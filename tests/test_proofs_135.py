@@ -52,7 +52,7 @@ class ProofTests(unittest.TestCase):
     def test_pdf_layout_phone_dimensions_images_and_size(self):
         for n in [1,2,3,8]:
             d=copy.deepcopy(F['row']);d['data']['items']*=n;raw=render_proof(d,[F['image']]);self.assertEqual(raw,render_proof(d,[F['image']]));self.assertLess(len(raw),1500000);reader=PdfReader(io.BytesIO(raw));self.assertEqual(len(reader.pages),(n+1)//2)
-            text=' '.join(x.extract_text() for x in reader.pages);self.assertIn('242-676-2328',text);self.assertNotIn('OLD-PHONE',text);self.assertIn('W 33.5 in',text);self.assertIn('H 81 in',text);self.assertIn('Width: 33.5 inches',text);self.assertIn('Height: 81 inches',text);self.assertEqual(text.count('Retractable banner, with hardware'),n)
+            text=' '.join(x.extract_text() for x in reader.pages);self.assertIn('242-676-2328',text);self.assertNotIn('OLD-PHONE',text);self.assertIn('Width: 33.5 in',text);self.assertIn('Height: 81 in',text);self.assertIn('Width: 33.5 inches',text);self.assertIn('Height: 81 inches',text);self.assertEqual(text.count('Retractable banner, with hardware'),n)
         d=copy.deepcopy(F['row']);d['data']['items']*=3;d['data']['layout']='one';self.assertEqual(len(PdfReader(io.BytesIO(render_proof(d,[F['image']]))).pages),3)
         for v in ['0','-1','NaN','Infinity','0.0001']:
             d=copy.deepcopy(F['row']['data']);d['items'][0]['width']=v

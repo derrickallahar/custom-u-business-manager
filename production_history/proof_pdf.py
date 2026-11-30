@@ -18,6 +18,20 @@ def photo(c,raw,x,y,width,height):
             if len(encoded.getvalue())<=140000:break
         encoded.seek(0);c.drawImage(ImageReader(encoded),x,y,width,height)
 
+def dimension_arrow(c,x1,y1,x2,y2):
+    """A dimension line with arrowheads at both measured edges."""
+    length=math.hypot(x2-x1,y2-y1)
+    if not length:return
+    ux,uy=(x2-x1)/length,(y2-y1)/length
+    head=min(5,length/3);wing=head*.45
+    c.setStrokeColor(white);c.setFillColor(white);c.setLineWidth(.8)
+    c.line(x1,y1,x2,y2)
+    for x,y,direction in ((x1,y1,1),(x2,y2,-1)):
+        bx,by=x+direction*head*ux,y+direction*head*uy
+        path=c.beginPath();path.moveTo(x,y)
+        path.lineTo(bx-wing*uy,by+wing*ux);path.lineTo(bx+wing*uy,by-wing*ux)
+        path.close();c.drawPath(path,fill=1,stroke=0)
+
 def render_proof(document,images):
     d,images=validate_data(document['data'],images);assets={x['sha256']:x for x in images};fonts()
     out=io.BytesIO();c=canvas.Canvas(out,pagesize=(792,1024),invariant=1,pageCompression=1)
@@ -49,9 +63,16 @@ def render_proof(document,images):
             asset=assets[item['image']];bw,bh=panelw-112,cell-124;scale=min(bw/asset['width'],bh/asset['height']);w,h=asset['width']*scale,asset['height']*scale
             x=center-w/2;iy=y+81+(bh-h)/2
             photo(c,checked_bytes(asset),x,iy,w,h)
-            c.setStrokeColor(white);c.setLineWidth(.5);c.line(x,iy+h+14,x+w,iy+h+14);c.line(x-16,iy,x-16,iy+h)
-            c.setFillColor(white);c.setFont('CU-Regular',11);c.drawCentredString(center,iy+h+25,'W '+item['width']+' '+item['units'])
-            c.saveState();c.translate(x-28,iy+h/2);c.rotate(90);c.drawCentredString(0,0,'H '+item['height']+' '+item['units']);c.restoreState()
+            # Arrow endpoints align with the artwork bounds; short extension marks clarify the measurement.
+            c.setStrokeColor(white);c.setLineWidth(.5)
+            for edge in (x,x+w):c.line(edge,iy+h+5,edge,iy+h+21)
+            for edge in (iy,iy+h):c.line(x-23,edge,x-5,edge)
+            dimension_arrow(c,x,iy+h+14,x+w,iy+h+14)
+            dimension_arrow(c,x-16,iy,x-16,iy+h)
+            c.setFillColor(white);c.setFont('CU-Bold',11)
+            c.drawCentredString(center,iy+h+27,'Width: '+item['width']+' '+item['units'])
+            c.saveState();c.translate(x-28,iy+h/2);c.rotate(90)
+            c.drawCentredString(0,0,'Height: '+item['height']+' '+item['units']);c.restoreState()
             paragraph(c,str(page*per+index+1)+'. '+item['caption']+'  ·  Qty: '+str(item['quantity']),panelx+24,y+64,panelw-48,32,11,False,white)
             unit={'in':'inches','ft':'feet','cm':'cm','mm':'mm'}[item['units']]
             paragraph(c,'Width: '+item['width']+' '+unit+'  ·  Height: '+item['height']+' '+unit,panelx+24,y+26,panelw-48,18,10,True,white)
