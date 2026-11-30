@@ -3,8 +3,8 @@ import hashlib, hmac, json, os, re, secrets, threading, time
 from staff_access import KEYS
 from pathlib import Path
 from urllib import request as http, error
-from urllib.parse import urlsplit
-from flask import Flask, request, jsonify, make_response
+from urllib.parse import urlsplit, quote, quote_from_bytes
+from flask import Flask, request, jsonify, make_response, redirect
 from werkzeug.exceptions import HTTPException
 
 PROJECT='https://ldzugsrflgrlxmntbqtc.supabase.co'
@@ -180,7 +180,18 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     @app.before_request
     def check_request():
         if request.path=='/healthz' and request.method=='GET':return None
-        if request.host.lower()!=parts.netloc.lower():raise Failure('INVALID_HOST',403)
+        if request.host.lower()!=parts.netloc.lower():
+            # One explicit migration pair; never trust a Host/Forwarded header as
+            # a redirect destination. Activate only after the runtime switches.
+            if origin=='https://manager.custom-u.com' and request.host.lower()=='squid-app-czr39.ondigitalocean.app':
+                if request.method in ('GET','HEAD') and not request.path.startswith('/api/'):
+                    target=origin+quote(request.path,safe='/')
+                    if request.query_string:
+                        target+='?'+quote_from_bytes(request.query_string,safe="!$&'()*+,-./:;=?@_~%")
+                    # No fragment: browsers retain the original review/password
+                    # token. Never forward credentials, POST bodies or sessions.
+                    return redirect(target,code=307)
+            raise Failure('INVALID_HOST',403)
         if request.method not in ('GET','HEAD','POST'):raise Failure('METHOD_NOT_ALLOWED',405)
         if request.method=='POST':
             if request.headers.get('Origin')!=origin or request.mimetype!='application/json':raise Failure('INVALID_ORIGIN_OR_CONTENT_TYPE',403)
