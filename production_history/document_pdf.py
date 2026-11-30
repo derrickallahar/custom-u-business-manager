@@ -1,4 +1,4 @@
-from branding import pdf_logo
+from branding import pdf_logo,SLOGAN
 from bank_payment import BANK_DETAILS, HEADING as BANK_HEADING, payment_reference
 """Deterministic PDFs from saved snapshots and current bank instructions."""
 import io
@@ -40,7 +40,7 @@ def render_document(kind, record, payment_summary=None, *, customer_review=False
     def details(obj,keys):return '\n'.join(str(obj[k]) for k in keys if obj.get(k))
     story=[]
     if banner:story += [p(banner,'label'),Spacer(1,8)]
-    seller_header=[pdf_logo(),Spacer(1,8),p(seller['name'],'small'),p(details(seller,['address','email','phone','website']),'small')]
+    seller_header=[pdf_logo(),p(SLOGAN,'label'),Spacer(1,8),p(seller['name'],'small'),p(details(seller,['address','email','phone','website']),'small')]
     if seller.get('tax_id'):seller_header.append(p('VAT ID: '+seller['tax_id'],'small'))
     dates=('Invoice date: '+m['invoice_date']+'\nPayment due: '+m['due_date']+('\nEarlier supply/payment: '+m['supply_date'] if m['supply_date'] else '')+('\nSource quote: '+q['number'] if record['quote_id'] else '')) if invoice else 'Quote date: '+d['quote_date']+'\nValid until: '+d['valid_until']
     document_header=[p(title,'heading'),p(number,'heading'),p(dates+'\nRevision: '+str(record['version'])+'\nCurrency: BSD\nUnit prices before VAT','small')]

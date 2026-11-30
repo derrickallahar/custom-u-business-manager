@@ -41,7 +41,7 @@ def check_record(row):
     need(stamp(row['updated_at'])>=stamp(row['created_at']));d=row['data'];need(isinstance(d,dict))
     if row['employee_id'] is not None:uid(row['employee_id'])
     if row['kind']=='shift':
-        need(set(d)-{'lieu','time_policy','early_report','work_policy'}=={'day','scheduled_start','regular_minutes','intervals','state','correction'} and d['regular_minutes']==480 and d['state'] in ('in','out'))
+        need(set(d)-{'lieu','time_policy','early_report','work_policy','manual_entry'}=={'day','scheduled_start','regular_minutes','intervals','state','correction'} and d['regular_minutes']==480 and d['state'] in ('in','out'))
         if 'work_policy' in d:need(d['work_policy']=='early_review_130')
         if 'early_report' in d:
             report=d['early_report'];need(set(report)=={'kind','intervals','note','by','at','review'} and report['kind'] in ('work','arrival') and report['note']);uid(report['by']);stamp(report['at'])
@@ -52,7 +52,9 @@ def check_record(row):
             if report['review'] is not None:
                 review=report['review'];need(set(review)=={'decision','by','at','note'} and review['decision'] in ('confirmed','clarification') and review['note']);uid(review['by']);need(stamp(review['at'])>=stamp(report['at']))
         if 'time_policy' in d:need(d['time_policy']=='weekends_1153')
-        need(isinstance(d['intervals'],list) and 1<=len(d['intervals'])<=100)
+        need(isinstance(d['intervals'],list) and (1<=len(d['intervals'])<=100 or d.get('manual_entry') and not d['intervals'] and d['state']=='out' and d['correction']))
+        if 'manual_entry' in d:
+            m=d['manual_entry'];need(set(m)=={'by','at','reason'} and m['reason'] and not d['intervals'] and d['correction']);uid(m['by']);stamp(m['at'])
         for i,pair in enumerate(d['intervals']):
             need(set(pair)=={'in','out'});stamp(pair['in'])
             if pair['out'] is not None:need(stamp(pair['out'])>=stamp(pair['in']))
@@ -60,7 +62,7 @@ def check_record(row):
         if d['correction'] is not None:
             c=d['correction'];need(set(c)=={'in','out','reason','by','at'} and c['reason']);uid(c['by']);stamp(c['at']);need(stamp(c['out'])>=stamp(c['in']))
         else:need((d['intervals'][-1]['out'] is None)==(d['state']=='in'))
-        shift_totals(d,max(stamp(row['updated_at']),stamp(d['intervals'][-1]['in'])))
+        shift_totals(d,max(stamp(row['updated_at']),stamp(d['intervals'][-1]['in'] if d['intervals'] else d['correction']['in'])))
         if 'lieu' in d:
             credit=d['lieu'];need(isinstance(credit,dict) and set(credit)=={'status','minutes','decided_by','decided_at','note'})
             need(credit['status'] in ('approved','declined','review_required') and type(credit['minutes']) is int and credit['minutes']>=0)

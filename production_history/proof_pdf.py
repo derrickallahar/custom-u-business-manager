@@ -5,7 +5,7 @@ from reportlab.lib.colors import HexColor,white
 from catalogue_pdf import fonts,paragraph
 from PIL import Image
 from reportlab.lib.utils import ImageReader
-from branding import draw_logo
+from branding import draw_logo,SLOGAN
 from product_images import checked_bytes
 from proof_data import validate_data
 PHONE='242-676-2328'
@@ -77,6 +77,6 @@ def render_proof(document,images):
             unit={'in':'inches','ft':'feet','cm':'cm','mm':'mm'}[item['units']]
             paragraph(c,'Width: '+item['width']+' '+unit+'  ·  Height: '+item['height']+' '+unit,panelx+24,y+26,panelw-48,18,10,True,white)
         paragraph(c,d['notes'],34,82,724,36,9)
-        paragraph(c,'Driven companies deserve creative designers.',34,32,580,18,9,True)
+        paragraph(c,SLOGAN,34,32,580,18,9,True)
         c.setFillColor(HexColor('#555555'));c.setFont('CU-Regular',9);c.drawRightString(758,20,str(page+1)+' / '+str(pages));c.showPage()
     c.save();return out.getvalue()

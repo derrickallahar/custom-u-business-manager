@@ -60,8 +60,9 @@ def install(app,provider,session,enabled,root,failure,origin):
         finally:lock.release()
     @app.post('/api/proofs/save')
     def proof_save():
-        gate('products.edit');b=body(6200000)
+        _,me=gate('products.edit');b=body(6200000)
         if set(b)!={'id','version','customer_id','data','images'}:raise failure('INVALID_REQUEST',400)
+        if me.get('role')!='admin' and isinstance(b['data'],dict) and not b['data'].get('prepared_title'):raise failure('STAFF_TITLE_REQUIRED',409)
         if not lock.acquire(blocking=False):raise failure('PROOF_BUSY',429)
         try:
             try:

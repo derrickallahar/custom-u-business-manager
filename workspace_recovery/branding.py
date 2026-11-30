@@ -4,6 +4,8 @@ from html import escape
 from pathlib import Path
 import re
 
+SLOGAN = 'Create Your Vision'
+
 BRAND = Path(__file__).resolve().parent / 'static' / 'brand'
 
 @lru_cache(maxsize=1)
@@ -17,7 +19,7 @@ def logo_svg():
 def html_logo(name=None):
     legal_name = ('<h1 style="font-size:13px;color:#20242a;margin:0 0 8px">'
                   + escape(str(name)) + '</h1>') if name else ''
-    return '<div class="cu-document-brand">' + logo_svg() + legal_name + '</div>'
+    return '<div class="cu-document-brand">' + logo_svg() + '<p style="margin:0 0 10px;font-size:12px;font-weight:600;color:#b72030">'+escape(SLOGAN)+'</p>' + legal_name + '</div>'
 
 def pdf_logo(width=156):
     from reportlab.platypus import Image

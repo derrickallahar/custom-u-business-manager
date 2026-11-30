@@ -4,7 +4,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from reportlab.pdfgen import canvas
 from reportlab.lib.colors import HexColor, white
 from reportlab.lib.utils import ImageReader
-from branding import BRAND
+from branding import BRAND,SLOGAN
 from catalogue_pdf import fonts, paragraph, photo
 from catalogue_data import validate_document, text, item_views
 from product_images import checked_bytes
@@ -51,14 +51,14 @@ def frame(c, customer, page, total, label):
     c.drawImage(logo, W-M-138, 728-138*lh/lw, width=138, height=138*lh/lw, mask='auto')
     c.setStrokeColor(LINE)
     c.line(M, 59, W-M, 59)
-    words(c, label, M, 43, 640, 15, 8, True, MUTED)
+    words(c, label+'  ·  '+SLOGAN, M, 43, 740, 15, 8, True, MUTED)
     c.setFont('CU-Regular', 9)
     c.setFillColor(MUTED)
     c.drawRightString(W-M, 31, f'{page:02d} / {total:02d}')
 
 
 def cover(c, d, raw, total):
-    frame(c, d['customer_name'], 1, total, 'CUSTOM U / PRINT YOUR VISION')
+    frame(c, d['customer_name'], 1, total, 'CUSTOM U / CLIENT COLLECTION')
     words(c, 'YOUR PRODUCT SELECTION', M, 622, 400, 20, 10, True, RED)
     title_height = words(c, d['title'], M, 581, 380, 142, 36, True)
     if d['intro'].strip():

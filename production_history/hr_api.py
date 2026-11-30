@@ -47,7 +47,7 @@ def install(app,provider,session,enabled,root,failure):
         import csv,io,json
         result=rpc({'op':'view','from':request.args.get('from',''),'to':request.args.get('to','')})
         names={p['id']:p['email'] for p in result['people']};out=io.StringIO(newline='');writer=csv.writer(out)
-        writer.writerow(['Employee','Date','Counted work minutes','Included early work minutes','Reported early work minutes','Unresolved early minutes (not yet classified as work)','Minutes above 8 hours (review indicator, not pay)','State','Manager review status','Payroll handoff status','Outside selected period','Original punches','Separate correction','Early time report and review'])
+        writer.writerow(['Employee','Date','Counted work minutes','Included early work minutes','Reported early work minutes','Unresolved early minutes (not yet classified as work)','Minutes above 8 hours (review indicator, not pay)','State','Manager review status','Payroll handoff status','Outside selected period','Original punches','Separate correction','Early time report and review','Entry source'])
         def safe(value):
             value=str(value)
             return "'"+value if value.lstrip().startswith(('=','+','-','@')) else value
@@ -56,7 +56,7 @@ def install(app,provider,session,enabled,root,failure):
             if request.args.get('employee') and row['employee_id']!=request.args['employee']:continue
             d=row['data'];totals=shift_totals(d,result['now'])
             outside=not(request.args.get('from','')<=d['day']<=request.args.get('to',''))
-            writer.writerow([safe(names.get(row['employee_id'],row['employee_id'])),d['day'],totals['worked_minutes'],totals['included_early_minutes'],totals['reported_early_minutes'],totals['unresolved_early_minutes'],totals['above_eight_hours_minutes'],d['state'],totals['early_review_status'],totals['payroll_review'],outside,safe(json.dumps(d['intervals'])),safe(json.dumps(d['correction'])),safe(json.dumps(d.get('early_report')))])
+            writer.writerow([safe(names.get(row['employee_id'],row['employee_id'])),d['day'],totals['worked_minutes'],totals['included_early_minutes'],totals['reported_early_minutes'],totals['unresolved_early_minutes'],totals['above_eight_hours_minutes'],d['state'],totals['early_review_status'],totals['payroll_review'],outside,safe(json.dumps(d['intervals'])),safe(json.dumps(d['correction'])),safe(json.dumps(d.get('early_report'))),'Administrator-entered missed day' if d.get('manual_entry') else 'Clock punches'])
         response=make_response(out.getvalue().encode('utf-8-sig'));response.headers['Content-Type']='text/csv; charset=utf-8';response.headers['Content-Disposition']='attachment; filename="CustomU_Time_Records.csv"';return response
     @app.get('/api/hr/time-off-credits.csv')
     def hr_time_off_credits():
@@ -78,7 +78,7 @@ def install(app,provider,session,enabled,root,failure):
         request.max_content_length=64000;p=request.get_json()
         if not isinstance(p,dict) or p.get('op') in ('device_save','device_check','view','clock_view','audit'):raise failure('INVALID_REQUEST',400)
         # Human correction fields are interpreted in the shop's timezone, not the browser's.
-        if p.get('op')=='shift_correct':
+        if p.get('op') in ('shift_correct','shift_add'):
             from zoneinfo import ZoneInfo
             for field in ('start','end'):
                 try:
