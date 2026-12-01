@@ -243,7 +243,7 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
             sessions.pop(hashlib.sha256(old.encode()).hexdigest(),None)
             from device_access import digest as device_digest
             sessions[key]={'token':token,'expires':time.time()+ttl,'device_digest':device_digest(),'user_id':me.get('user_id')}
-        r=jsonify(me=me,archive_configured=bool(digest),crm_enabled=bool(crm_enabled))
+        r=jsonify(me=me,archive_configured=bool(digest),crm_enabled=bool(crm_enabled),onboarding_enabled=bool(crm_enabled and os.getenv('CUSTOMU_ONBOARDING_ENABLED','1')=='1'))
         r.set_cookie(COOKIE,sid,secure=True,httponly=True,samesite='Strict',max_age=ttl,path='/')
         return r
     @app.post('/api/logout')
