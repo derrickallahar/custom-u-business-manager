@@ -12,7 +12,7 @@ html=(ROOT/'production_history/static/onboarding.html').read_text()
 transport=(ROOT/'staging/onboarding143/preview_transport.js').read_text()
 app=(ROOT/'production_history/static/onboarding.js').read_text()
 def script(s): return '<script>'+s.replace('</script','<\\/script')+'</script>'
-html=html.replace('<script src="/onboarding.js?v=143" defer></script>',script('window.CustomUOnboardingStaging='+json.dumps(config)+';')+script(transport)+script(app))
+html=html.replace('<script src="/onboarding.js?v=144" defer></script>',script('window.CustomUOnboardingStaging='+json.dumps(config)+';')+script(transport)+script(app))
 html=html.replace('<title>Custom U · Onboarding</title>','<title>Custom U · Onboarding staging preview</title>')
 out=Path(sys.argv[1]);out.parent.mkdir(parents=True,exist_ok=True);out.write_text(html)
 print('Built staging preview:',out)

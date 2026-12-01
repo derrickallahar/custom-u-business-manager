@@ -1,5 +1,7 @@
 # HR Onboarding 143 — staging verification
 
+Superseded by [Editable HR Onboarding 144](ONBOARDING_144_RELEASE_CHECKS.md) for the authorized onboarding-only release.
+
 Completed 30 November 2026. Staging only; production release 142 is unchanged. This report supersedes the earlier interrupted-work checkpoint.
 
 ## Behavior

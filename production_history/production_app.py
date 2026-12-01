@@ -254,7 +254,7 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
         r=jsonify(signed_out=True);r.delete_cookie(COOKIE,secure=True,httponly=True,samesite='Strict',path='/');return r
     @app.get('/api/session')
     def who():
-        _,me=session();return jsonify(me=me,archive_configured=bool(digest),crm_enabled=bool(crm_enabled),onboarding_enabled=bool(crm_enabled and os.getenv('CUSTOMU_ONBOARDING_ENABLED')=='1'))
+        _,me=session();return jsonify(me=me,archive_configured=bool(digest),crm_enabled=bool(crm_enabled),onboarding_enabled=bool(crm_enabled and os.getenv('CUSTOMU_ONBOARDING_ENABLED','1')=='1'))
     def history_access():
         rec,me=session()
         if me.get('role')!='admin':raise Failure('ACCESS_DENIED',403)
@@ -340,7 +340,7 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     from hr_api import install as install_hr
     install_hr(app,provider,session,crm_enabled,ROOT,Failure)
     from onboarding_api import install as install_onboarding
-    install_onboarding(app,provider,session,crm_enabled and os.getenv('CUSTOMU_ONBOARDING_ENABLED')=='1',ROOT,Failure)
+    install_onboarding(app,provider,session,crm_enabled and os.getenv('CUSTOMU_ONBOARDING_ENABLED','1')=='1',ROOT,Failure)
     from training_api import install as install_training
     install_training(app,provider,session,crm_enabled,ROOT,Failure)
     from team_api import install as install_team
