@@ -131,6 +131,11 @@ def install(app,provider,session,enabled,root,failure):
             training=parse(provider.call('/rest/v1/rpc/custom_u_training_127',rec['token'],{'payload':{'op':'backup'}},limit=MAX_BYTES))
             if not isinstance(training,dict) or 'error' in training:raise failure('HR_BACKUP_VALIDATION_FAILED',409)
             obj['training_127']=training
+            import os
+            if os.getenv('CUSTOMU_ONBOARDING_ENABLED','1')=='1':
+                onboarding=parse(provider.call('/rest/v1/rpc/custom_u_onboarding_144',rec['token'],{'payload':{'op':'backup'}},limit=MAX_BYTES))
+                if not isinstance(onboarding,dict) or 'error' in onboarding:raise failure('HR_BACKUP_VALIDATION_FAILED',409)
+                obj['onboarding_144']=onboarding
             try:validate_hr(obj)
             except (ValueError,KeyError,TypeError):raise failure('HR_BACKUP_VALIDATION_FAILED',409) from None
             if provider.access(rec['token']).get('role')!='admin':raise failure('ACCESS_DENIED',403)

@@ -128,3 +128,5 @@ $('backup-form').addEventListener('submit',async e=>{e.preventDefault();if(busy|
 async function boot(){try{const ticket=epoch;session=await request('/api/session');if(ticket!==epoch)return;$('identity').textContent=session.me.email;window.CustomUShell?.setSession(session);const today=day(new Date());$('range').elements.from.value=today.slice(0,7)+'-01';$('range').elements.to.value=today;$('kpi-form').elements.period.value=today.slice(0,7);await load();if(ticket!==epoch)return;openBackup();msg('HR records loaded. All times are shown in Nassau time.');}catch(e){clearAccess();msg(e.message+' Sign in from the dashboard if needed.',true);}}
 boot();
 })();
+
+fetch('/api/session',{credentials:'same-origin',cache:'no-store'}).then(r=>r.ok?r.json():{}).then(d=>{document.getElementById('onboarding-link').hidden=!d.onboarding_enabled;}).catch(()=>{});

@@ -1,0 +1,90 @@
+{
+  "title": "Personal Assistant",
+  "summary": "A practical first-month plan covering access, job administration, communication and reporting.",
+  "tasks": [
+    {
+      "title": "Meet the team",
+      "milestone": "day1",
+      "review_required": false,
+      "instructions": "Meet colleagues and discuss how your role supports them.",
+      "audience": "employee"
+    },
+    {
+      "title": "Test access",
+      "milestone": "day1",
+      "review_required": false,
+      "instructions": "Check your approved computer and assigned Business Manager areas. Report any access problem.",
+      "audience": "employee"
+    },
+    {
+      "title": "Review a completed quote-to-invoice job",
+      "milestone": "day1",
+      "review_required": true,
+      "instructions": "Walk through a completed example with your reviewer.",
+      "audience": "employee"
+    },
+    {
+      "title": "Prepare a sample work order",
+      "milestone": "week1",
+      "review_required": true,
+      "instructions": "Prepare a fictional practice work order for review.",
+      "audience": "employee"
+    },
+    {
+      "title": "Log a receipt",
+      "milestone": "week1",
+      "review_required": true,
+      "instructions": "Use a fictional practice receipt. Do not record a real payment for this exercise.",
+      "audience": "employee"
+    },
+    {
+      "title": "Draft an invoice follow-up",
+      "milestone": "week1",
+      "review_required": true,
+      "instructions": "Prepare a sample follow-up for review. Do not send it to a customer.",
+      "audience": "employee"
+    },
+    {
+      "title": "Hold a short check-in",
+      "milestone": "week1",
+      "review_required": false,
+      "instructions": "Discuss progress, questions and support needed with your manager.",
+      "audience": "employee"
+    },
+    {
+      "title": "Submit the first monthly report",
+      "milestone": "day30",
+      "review_required": true,
+      "instructions": "Summarize completed work, outstanding items and next priorities.",
+      "audience": "employee"
+    },
+    {
+      "title": "Review the KPI baseline",
+      "milestone": "day30",
+      "review_required": true,
+      "instructions": "Review starting KPI measures and agree the next goals.",
+      "audience": "employee"
+    },
+    {
+      "title": "Confirm account permissions",
+      "milestone": "day1",
+      "review_required": false,
+      "instructions": "Confirm approved access is appropriate for the role.",
+      "audience": "management"
+    },
+    {
+      "title": "Confirm payroll setup",
+      "milestone": "day1",
+      "review_required": false,
+      "instructions": "Record completion only. Do not enter payroll documents, bank information or ID details.",
+      "audience": "management"
+    },
+    {
+      "title": "Identify the reviewer",
+      "milestone": "day1",
+      "review_required": false,
+      "instructions": "Confirm the designated reviewer knows which submissions they will review.",
+      "audience": "management"
+    }
+  ]
+}
