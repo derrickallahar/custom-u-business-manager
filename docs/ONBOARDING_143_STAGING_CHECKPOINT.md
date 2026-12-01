@@ -1,4 +1,6 @@
-# HR Onboarding 143 — incomplete staging checkpoint
+# HR Onboarding 143 — historical interruption checkpoint
+
+Superseded by [the completed staging report](ONBOARDING_143_STAGING_REPORT.md). The implementation and hosted staging tests described as pending below were subsequently completed. This file preserves the earlier recovery checkpoint only.
 
 User boundary: staging only; do not merge to main, publish to production, notify staff, or assign a live employee plan. No automated reminders or sensitive payroll/bank/ID fields.
 
