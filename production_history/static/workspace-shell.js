@@ -7,7 +7,7 @@
   function node(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
   const can=k=>session?.me?.role==='admin'||session?.me?.permissions?.[k]===true;
   const admin=()=>session?.me?.role==='admin';
-  function current(href){const url=new URL(href,location.origin);return (url.pathname===location.pathname||(url.pathname==='/hr'&&location.pathname.startsWith('/hr/')&&location.pathname!=='/hr/onboarding')||location.pathname===url.pathname+'/new'||(url.pathname==='/products'&&location.pathname.startsWith('/products/options/'))||(url.pathname==='/quotes'&&(location.pathname==='/quotes/carryover'||location.pathname.startsWith('/quotes/shopvox/')))||(url.pathname==='/invoices'&&location.pathname.startsWith('/invoices/shopvox/'))||(url.pathname==='/products'&&/^\/products\/(?:new|[a-f0-9-]{36})$/.test(location.pathname)))&&(url.hash?url.hash===location.hash:!location.hash||!['#business-settings','#backup','#history'].includes(location.hash));}
+  function current(href){const url=new URL(href,location.origin);return (url.pathname===location.pathname||(url.pathname==='/hr'&&location.pathname.startsWith('/hr/')&&!['/hr/onboarding','/hr/payroll'].includes(location.pathname))||location.pathname===url.pathname+'/new'||(url.pathname==='/products'&&location.pathname.startsWith('/products/options/'))||(url.pathname==='/quotes'&&(location.pathname==='/quotes/carryover'||location.pathname.startsWith('/quotes/shopvox/')))||(url.pathname==='/invoices'&&location.pathname.startsWith('/invoices/shopvox/'))||(url.pathname==='/products'&&/^\/products\/(?:new|[a-f0-9-]{36})$/.test(location.pathname)))&&(url.hash?url.hash===location.hash:!location.hash||!['#business-settings','#backup','#history'].includes(location.hash));}
   function hide(){window.CustomUClock?.unmount();shell?.remove();mobile?.remove();document.querySelector('.cu-skip')?.remove();shell=mobile=null;document.body.classList.remove('cu-layout','cu-menu-open');}
   function render(){
     const page=area();if(!session||!page||page.hidden){hide();return;}
@@ -25,7 +25,7 @@
         ['Quotes','/quotes','▤',enabled&&can('quotes.view')],['Invoices','/invoices','▣',enabled&&can('invoices.view')],
         ['Payments','/payments','↔',enabled&&can('payments.view')],['Statements','/statements','▤',enabled&&admin()],
         ['Production','/jobs','⚙',enabled&&can('jobs.view')]]],
-      ['People',[['HR & time clock','/hr','◷',enabled],['Onboarding','/hr/onboarding','✓',enabled&&session.onboarding_enabled===true],['Team hub','/team','▤',enabled]]],
+      ['People',[['HR & time clock','/hr','◷',enabled],['Onboarding','/hr/onboarding','✓',enabled&&session.onboarding_enabled===true],['Payroll & payslips','/hr/payroll','▣',enabled&&session.payroll_enabled===true],['Team hub','/team','▤',enabled]]],
       ['Products & proposals',[
         ['Products & pricing','/products','◈',enabled&&can('products.view')],
         ['Client mockups','/mockups','▣',enabled&&can('products.view')&&can('customers.view')],
