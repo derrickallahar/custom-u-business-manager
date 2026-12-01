@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';import {createHandler} from '../../staging/payroll/edge/handler.mjs';
+let calls=[],allowed=true,fail=false;const statement={payslip_number:'CU-PS-2026-000001',actual_paid:1525.6};
+const env=k=>k==='SUPABASE_URL'?'https://vgzvihrimfalvdfqpvuk.supabase.co':'public-anon-key';
+const fetch=async(url,options)=>{assert.equal(options.headers.apikey,'public-anon-key');assert.equal(options.headers.Authorization,'Bearer employee-token');if(url.endsWith('/user'))return new Response('{}',{status:200});const p=JSON.parse(options.body).payload;calls.push(p.op);return Response.json(allowed?{statement}:{error:'NOT_FOUND'});};
+const handler=createHandler({env,fetch,render:async()=>{if(fail)throw Error('simulated renderer failure');return new Uint8Array([37,80,68,70]);}});
+const request=()=>new Request('https://stage.invalid/function',{method:'POST',headers:{Authorization:'Bearer employee-token'},body:JSON.stringify({id:'14600000-0000-4000-8000-000000000013'})});
+let r=await handler(new Request('https://stage.invalid/function',{method:'POST'}));assert.equal(r.status,401);
+allowed=false;r=await handler(request());assert.equal(r.status,404);assert.deepEqual(calls,['statement']);
+allowed=true;fail=true;calls=[];r=await handler(request());assert.equal(r.status,503);assert.deepEqual(calls,['statement','pdf_failed']);
+fail=false;calls=[];r=await handler(request());assert.equal(r.status,200);assert.equal(r.headers.get('Content-Type'),'application/pdf');assert.match(r.headers.get('Cache-Control'),/no-store/);assert.equal(r.headers.get('Content-Disposition'),'inline; filename="CU-PS-2026-000001.pdf"');assert.deepEqual(calls,['statement','pdf_opened']);
+assert.ok(!calls.includes('pay'));assert.ok(!calls.includes('save'));
+const production=createHandler({env:k=>k==='SUPABASE_URL'?'https://ldzugsrflgrlxmntbqtc.supabase.co':'public',fetch,render:async()=>{throw Error('must not render');}});assert.equal((await production(request())).status,503);
+console.log('PASS private PDF handler: authentication, ownership denial, staging guard, no-store, failure alerts payroll, retry retains original statement/number and never records a second payment.');
