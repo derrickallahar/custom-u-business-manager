@@ -1,0 +1,84 @@
+{
+  "checks": {
+    "health": true,
+    "onboarding_page": true,
+    "hr_link": true,
+    "signed_out_read_denied": true,
+    "signed_out_write_denied": true,
+    "wrong_origin_denied": true,
+    "signed_out_session_denied": true
+  },
+  "script_sha256": "424662a9e6ea7cfca5caeed7e16591b4e23317c052ad733371ee49a7a338efaf",
+  "all_passed": true,
+  "production_commit": "b8499eb218fc4181a9df5467e49032b8c62e9a48",
+  "release_manifest": {
+    "base": "0cb0556e294dbef3229d575a290cfdba40e99a7e",
+    "files": [
+      {
+        "path": "production_history/production_app.py",
+        "sha256": "cafa66e6b1bbff8f32c36ad9361872851b7d4e9f92b48ec7b95581f38e1c3375"
+      },
+      {
+        "path": "production_history/workspace_ui.py",
+        "sha256": "7b213445ec939c8fa8639c7949af5fae628ff6404ca5cf1597b07aae8015d551"
+      },
+      {
+        "path": "production_history/hr_api.py",
+        "sha256": "3ddc1939d252704425f36c7d0c074a5cbe660bc76db7071df3b3dcae29cba895"
+      },
+      {
+        "path": "production_history/hr_rules.py",
+        "sha256": "25b5aa46ce8ad7124dba30e90f49161059a891135ae10baff9dd2794cbeb0285"
+      },
+      {
+        "path": "production_history/onboarding_api.py",
+        "sha256": "ce1034ad41a3d0788d546c87ef52b88fca2ac8212dd9e01cc4f2abb3b962dfcd"
+      },
+      {
+        "path": "production_history/onboarding_rules.py",
+        "sha256": "18c66dbc1cd8a95bca8ba1e44366b679d8b283947ccbe06c9aac2ecdb579cd07"
+      },
+      {
+        "path": "production_history/onboarding_starter_143.json",
+        "sha256": "802096777c287ba7571a04a8f95210b24af3be61c9bcd198ddfa62e5c2e19fb7"
+      },
+      {
+        "path": "production_history/static/hr.html",
+        "sha256": "f2aa37fdecb54aef53a6b6c12bd402356a8b17e131b762602ecf322c41abfbec"
+      },
+      {
+        "path": "production_history/static/hr.js",
+        "sha256": "47203f20415f07630ee5717674315c85fbef7f0ebee81e4ecdcb5a2a7fe8d241"
+      },
+      {
+        "path": "production_history/static/onboarding.html",
+        "sha256": "778074595e261eafa7496c072d63e4876be4d21280bf903db4a49e3dd7f20670"
+      },
+      {
+        "path": "production_history/static/onboarding.js",
+        "sha256": "424662a9e6ea7cfca5caeed7e16591b4e23317c052ad733371ee49a7a338efaf"
+      },
+      {
+        "path": "supabase/migrations/20261130212646_hr_onboarding_143.sql",
+        "sha256": "61aefa7a3c6378940a359a3581c16b36c5ce31081d8311b34ff8bd3f5df69d66"
+      },
+      {
+        "path": "supabase/migrations/20261201002448_editable_onboarding_144.sql",
+        "sha256": "23bf1cb262d9babbb16174425657b1fc029ddf0258710acf7fa69c14f1a82b05"
+      }
+    ]
+  },
+  "database_checks": {
+    "administrator_home": true,
+    "personal_assistant_preview": true,
+    "day1_week1_day30_dates": true,
+    "rls_tables": 7,
+    "direct_staff_and_anonymous_reads_denied": true,
+    "legacy_rpc_denied": true,
+    "zero_plans_tasks_audit_manager_grants": true,
+    "non_onboarding_fingerprint": "5ad1f7f5e6197703e99b9d329d947039"
+  },
+  "payroll_released": false,
+  "staff_notified": false,
+  "reminders_enabled": false
+}
