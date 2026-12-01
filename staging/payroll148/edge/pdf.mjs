@@ -6,7 +6,9 @@ export async function renderPayslip(s, lib, logoBytes, fontkit) {
  const doc=await PDFDocument.create();
  doc.registerFontkit(fontkit);
  const decode=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
- const font=await doc.embedFont(decode(regularBytes)),bold=await doc.embedFont(decode(boldBytes));
+ // Custom glyph encoding needs one character per glyph for searchable, correctly spaced text.
+ const options={features:{liga:false,clig:false,dlig:false,hlig:false}};
+ const font=await doc.embedFont(decode(regularBytes),options),bold=await doc.embedFont(decode(boldBytes),options);
  const chars=new Set(font.getCharacterSet());
  for(const text of [s.employee_name,s.staff_id,...s.earnings.map(x=>x.name),...s.deductions.map(x=>x.name),...s.reimbursements.map(x=>x.name)])if([...text].some(c=>!chars.has(c.codePointAt(0))))throw Error('UNSUPPORTED_PDF_CHARACTER_USE_PRIVATE_PRINT');
  const logo=await doc.embedPng(logoBytes),ink=rgb(.10,.12,.16),muted=rgb(.36,.39,.43),red=rgb(.73,.09,.17),pale=rgb(.96,.97,.98);
