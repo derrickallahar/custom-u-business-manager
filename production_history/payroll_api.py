@@ -5,7 +5,7 @@ from json import dumps
 from flask import request,jsonify,abort
 from workspace_codec import parse,encrypt,passphrase_bytes,MAX_BYTES
 
-OPS={'home','run','statement','preview','access_save','opening_save','save','approve','reopen','pay','void','discard'}
+OPS={'home','run','statement','preview','access_save','opening_save','save','approve','reopen','pay','void','discard','pay_profile','pay_profile_save','salary_save','salary_archive','review_save','prefill'}
 
 def install(app,provider,session,enabled,root,failure):
     def call(p):
@@ -13,11 +13,15 @@ def install(app,provider,session,enabled,root,failure):
         rec,me=session()
         from device_access import digest
         body={**p,'device_digest':digest()}
-        result=parse(provider.call('/rest/v1/rpc/custom_u_payroll_147',rec['token'],{'payload':body},limit=MAX_BYTES))
+        result=parse(provider.call('/rest/v1/rpc/custom_u_payroll_148',rec['token'],{'payload':body},limit=MAX_BYTES))
         if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE',503)
         if result.get('error'):raise failure(result['error'],403 if result['error'] in ('ACCESS_DENIED','APPROVED_COMPUTER_REQUIRED') else 404 if result['error']=='NOT_FOUND' else 409)
         _,after=session()  # Recheck device, network and account after the DB operation.
         if after.get('user_id')!=me.get('user_id') or after.get('role')!=me.get('role'):raise failure('ACCESS_DENIED',403)
+        if p.get('op') in ('pay_profile','prefill','run'):
+            fresh=parse(provider.call('/rest/v1/rpc/custom_u_payroll_148',rec['token'],{'payload':{'op':'home','device_digest':body['device_digest']}},limit=MAX_BYTES))
+            if fresh.get('error') or not (fresh.get('payroll') or p['op']=='pay_profile' and fresh.get('manage_profiles')):
+                raise failure('ACCESS_DENIED',403)
         return result
 
     @app.get('/hr/payroll')
@@ -80,7 +84,7 @@ def install(app,provider,session,enabled,root,failure):
         try:passphrase_bytes(p['passphrase'])
         except ValueError:raise failure('PASSPHRASE_LENGTH',400) from None
         obj=call({'op':'backup'})
-        if obj.get('format')!='custom-u-payroll-147' or not all(isinstance(obj.get(k),list) for k in ('access','openings','runs','audit','requests')):raise failure('PAYROLL_BACKUP_VALIDATION_FAILED',409)
+        if obj.get('format')!='custom-u-payroll-148' or not all(isinstance(obj.get(k),list) for k in ('access','openings','runs','audit','requests','profiles','salary_rates','period_reviews')):raise failure('PAYROLL_BACKUP_VALIDATION_FAILED',409)
         obj['exported_at']=datetime.now(timezone.utc).isoformat()
         data=encrypt(dumps(obj,ensure_ascii=False).encode(),p['passphrase'])
         if session()[1].get('role')!='admin':raise failure('ACCESS_DENIED',403)
