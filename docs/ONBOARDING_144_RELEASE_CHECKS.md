@@ -1,5 +1,7 @@
 # Editable HR Onboarding 144
 
+**Release held at the production gate.** Staging functionality and access checks passed. Before any production database migration or main-branch update, `https://manager.custom-u.com/healthz` returned HTTP 200 with `text/html` and the Custom U Dashboard, rather than the application's expected JSON health response. The older DigitalOcean hostname's health URL returned HTTP 307 to the dashboard root. A fresh, non-cached request reproduced the unexpected health response; the signed-out `/api/session` endpoint correctly returned HTTP 401 with `LOGIN_REQUIRED`. This does not establish an outage or its cause, but the expected production health route could not be verified, so deployment stopped as requested. No onboarding schema, application release, live assignment or notification was applied to production. Resolve and verify this route before resuming the approved onboarding-only release.
+
 Scope: onboarding only. Payroll/payslip requirements are kept in `staging/payroll/PAYSLIP_LAYOUT_AND_RELEASE_CHECKS.md` and excluded from the production source payload. No real employee assignments, staff notifications or automated reminders are authorized.
 
 ## User controls
