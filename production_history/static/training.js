@@ -3,13 +3,13 @@
 const $=id=>document.getElementById(id),node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const link=(text,url)=>{const a=node('a',text);a.href=url;return a;},date=v=>v?new Intl.DateTimeFormat('en-US',{timeZone:'America/Nassau',dateStyle:'medium',timeStyle:'short'}).format(new Date(v)):'—';
 let state=null,current=null,busy=false,pending=null,lessonIndex=0,quizOpen=false,dirty=false;
-const errors={ACCESS_DENIED:'You do not have access to this action. Sign in again or ask an administrator.',LOGIN_REQUIRED:'Please sign in again.',VERSION_CONFLICT:'This course changed. Reopen it and review the latest version before saving.',COURSE_LOCKED:'This edition is locked. Create a new edition to change its content.',COURSE_NOT_PUBLISHED:'Publish the course before assigning it or recording training.',READ_LESSONS_FIRST:'Read and mark every lesson before submitting the test.',ANSWER_EVERY_QUESTION:'Select one answer for every question.',INVALID_TRAINING_DATA:'Check every field, question, answer and date.',REQUEST_CONFLICT:'This request has already been used for different data. Reopen the course.',NOT_FOUND:'This course is not available to your account.',STAFF_REQUIRED:'An employee selection is no longer valid. Reopen the course.',TRAINING_HISTORY_LIMIT:'Training history needs administrator review before more results can be saved.'};
+const errors={ACCESS_DENIED:'You do not have access to this action. Sign in again or ask an administrator.',LOGIN_REQUIRED:'Please sign in again.',VERSION_CONFLICT:'This course changed. Reopen it and review the latest version before saving.',COURSE_LOCKED:'This edition is locked. Create a new edition to change its content.',COURSE_NOT_PUBLISHED:'Publish the course before assigning it or recording training.',READ_LESSONS_FIRST:'Read and mark every lesson before submitting the test.',ANSWER_EVERY_QUESTION:'Select one answer for every question.',INVALID_TRAINING_DATA:'Check every field, question, answer and date.',REQUEST_CONFLICT:'This request has already been used for different data. Reopen the course.',NOT_FOUND:'This course is not available to your account.',STAFF_REQUIRED:'An employee selection is no longer valid. Reopen the course.',TRAINING_RETAKE_LOCKED:'Training is locked after a failed test. Reload the course to see when it reopens.',TRAINING_HISTORY_LIMIT:'Training history needs administrator review before more results can be saved.'};
 function message(s,error=false){$('status').textContent=s;$('status').dataset.error=String(error);}
 function clear(){state=current=pending=null;dirty=false;$('workspace').hidden=true;$('content').replaceChildren();$('identity').textContent='';$('retry').hidden=true;window.CustomUShell?.clear();}
 async function api(path,body){let r,d;try{r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});}catch{throw Object.assign(Error('Connection interrupted. The last action may have saved; use Retry or reopen this course to check.'),{uncertain:!!body});}
  if(r.status===401||r.status===403){clear();throw Error('Access ended. Return to the dashboard to sign in or ask an administrator to check access.');}
  try{d=await r.json();}catch{throw Object.assign(Error('The response could not be read. The last action is not confirmed.'),{uncertain:!!body});}
- if(!r.ok||d.error)throw Object.assign(Error(errors[d.error]||'The request failed. Reopen the course to check saved progress.'),{uncertain:!!body&&r.status>=500});return d;
+ if(!r.ok||d.error)throw Object.assign(Error(errors[d.error]||'The request failed. Reopen the course to check saved progress.'),{uncertain:!!body&&r.status>=500,code:d.error});return d;
 }
 function controls(){for(const x of $('workspace').querySelectorAll('button,input,textarea,select'))x.disabled=busy||!!pending||x.dataset.locked==='true';$('retry').hidden=!pending;$('retry-action').disabled=busy;}
 async function run(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){message(e.message,true);}finally{busy=false;controls();}}
@@ -18,8 +18,19 @@ function badge(s){return node('span',s,'badge');}
 function statusOf(p){return p?.completed_at?'Completed':p?'In progress':'Not started';}
 function input(label,type,value,required=true,max){const l=node('label',label),x=node(type==='textarea'?'textarea':'input');if(type!=='textarea')x.type=type;x.value=value??'';x.required=required;if(max)x.maxLength=max;l.append(x);return {label:l,input:x};}
 function card(title){const c=node('section',undefined,'card');if(title)c.append(node('h2',title));return c;}
+function lessonBody(value){
+ const div=node('div',undefined,'lesson-body');
+ const safeHosts=new Set(['support.xtool.com','www.youtube.com','youtu.be','help.cricut.com','www.rolanddga.com','downloadcenter.rolanddg.com','support.eufymake.com','service.eufymake.com','www.support.xerox.com','www.eufymake.com','www.xtool.com','support.eufy.com','www.cricut.com','www.xerox.com','download.support.xerox.com','wiki.eufymake.com','creativehousewives.com']);
+ for(const token of value.split(/(https:\/\/[^\s<>"']+)/g)){
+  let target;try{target=new URL(token);}catch{}
+  if(target?.protocol==='https:'&&!target.username&&!target.password&&!target.port&&safeHosts.has(target.hostname)){
+   const a=link(token,target.href);a.target='_blank';a.rel='noopener noreferrer';div.append(a);
+  }else div.append(document.createTextNode(token));
+ }
+ return div;
+}
 function courseLink(id){return '/hr/training/'+encodeURIComponent(id);}
-async function sendPending(){const item=pending;if(!item)return;let r;try{r=await api('/api/training/action',item.payload);}catch(e){if(!e.uncertain)pending=null;throw e;}
+async function sendPending(){const item=pending;if(!item)return;let r;try{r=await api('/api/training/action',item.payload);}catch(e){if(!e.uncertain)pending=null;if(e.code==='TRAINING_RETAKE_LOCKED'&&current){dirty=false;await getCourse(current.course.id);renderCourse();}throw e;}
  pending=null;dirty=false;await item.success(r);
 }
 async function act(payload,success){if(pending)return;pending={payload:{...payload,request_id:crypto.randomUUID()},success};controls();await sendPending();}
@@ -27,6 +38,13 @@ $('retry-action').onclick=()=>run(sendPending);
 $('logout').onclick=()=>run(async()=>{await api('/api/logout',{});clear();location.assign('/');});
 window.addEventListener('beforeunload',e=>{if(dirty||pending){e.preventDefault();e.returnValue='';}});
 function renderList(){const out=$('content');out.replaceChildren();const head=card('My training');head.append(node('p','Complete assigned courses and revisit published guides. Completion belongs to your account and the exact course edition.'));const actions=node('div',undefined,'actions');if(state.manager)actions.append(link('Create training','/hr/training/new'));actions.append(link('Back to HR','/hr'));head.append(actions);out.append(head);
+ for(const item of state.retake_notices||[]){
+  const notice=card('Training available again');
+  notice.setAttribute('role','status');
+  notice.append(node('p','Review the lessons, then retake the quiz when you’re ready.'),link(item.title,courseLink(item.course_id)),
+   button('Dismiss reminder',async()=>{await act({op:'ack_retake',id:item.course_id,notice_id:item.notice_id},async()=>{state=await api('/api/training?op=list');renderList();});}));
+  out.append(notice);
+ }
  const courses=state.courses;if(!courses.length)out.append(node('p','No published training is available yet.','card empty'));
  const grid=node('div',undefined,'grid');for(const c of courses){const box=card(c.title);box.append(badge('Edition '+c.edition),node('p',c.summary),node('p',`${c.estimated_minutes} minutes · ${c.lesson_count} lessons · ${c.question_count} questions · Pass ${c.pass_percent}%`),node('p',statusOf(c.progress)+(c.progress?.best_score!==null&&c.progress?.best_score!==undefined?' · Best score '+c.progress.best_score+'%':'')));
   if(c.assigned&&c.status==='published')box.append(node('p','Assigned to you'+(c.due_date?' · Due '+c.due_date:''),'notice'));
@@ -36,6 +54,12 @@ function renderList(){const out=$('content');out.replaceChildren();const head=ca
 }
 async function getCourse(id){current=await api('/api/training?op=get&id='+encodeURIComponent(id));}
 function renderCourse(){const out=$('content');out.replaceChildren();const c=current.course,d=c.data,p=current.progress;const head=card();head.append(link('All training','/hr/training'),node('h2',d.title),badge('Edition '+d.edition),node('p',d.summary),node('p',`${d.estimated_minutes} minutes · Pass mark ${d.pass_percent}% · ${statusOf(p)}`));
+ if(current.retake_lock){
+  const lock=current.retake_lock;
+  head.append(node('p',`Last score: ${lock.score}%. Lessons and the quiz reopen ${date(lock.unlock_at)} Nassau time.`,'notice'),
+   button('Check availability',async()=>{await getCourse(c.id);quizOpen=false;renderCourse();}));
+  out.append(head);return;
+ }
  head.append(link('Download training guide (PDF)','/api/training/'+c.id+'/guide.pdf'));
  if(p?.completed_at)head.append(node('p',`Completed ${date(p.completed_at)} · Best score ${p.best_score}%. Earlier completion is retained if you retake the test.`,'success'));
  if(c.status!=='published')head.append(node('p',c.status==='draft'?'Draft preview. Publish before staff can train or take the test.':'Archived edition. Existing results are retained; new attempts are closed.','notice'));
@@ -43,7 +67,7 @@ function renderCourse(){const out=$('content');out.replaceChildren();const c=cur
  const body=card(),layout=node('div',undefined,'layout'),nav=node('nav',undefined,'lesson-nav');nav.setAttribute('aria-label','Course lessons');
  d.lessons.forEach((l,i)=>{const b=button(`${p?.read_lessons?.includes(i)?'✓ ':''}${i+1}. ${l.title}`,async()=>{if(dirty&&!confirm('Leave this unsent test? Your lesson progress is saved, but these answers will be cleared.'))return;dirty=false;lessonIndex=i;quizOpen=false;renderCourse();});if(i===lessonIndex&&!quizOpen)b.setAttribute('aria-current','step');nav.append(b);});
  nav.append(button('Final knowledge test',async()=>{quizOpen=true;renderCourse();}));layout.append(nav);const pane=node('div');
- if(!quizOpen){lessonIndex=Math.min(lessonIndex,d.lessons.length-1);pane.append(node('h2',`${lessonIndex+1}. ${d.lessons[lessonIndex].title}`),node('div',d.lessons[lessonIndex].body,'lesson-body'));
+ if(!quizOpen){lessonIndex=Math.min(lessonIndex,d.lessons.length-1);pane.append(node('h2',`${lessonIndex+1}. ${d.lessons[lessonIndex].title}`),lessonBody(d.lessons[lessonIndex].body));
   if(c.status==='published'){const done=p?.read_lessons?.includes(lessonIndex);pane.append(button(done?'Read · Continue':'Mark read and continue',async()=>{if(done){lessonIndex++;if(lessonIndex>=d.lessons.length){lessonIndex=d.lessons.length-1;quizOpen=true;}renderCourse();return;}
    await act({op:'read',id:c.id,lesson:lessonIndex},async()=>{lessonIndex++;if(lessonIndex>=d.lessons.length){lessonIndex=d.lessons.length-1;quizOpen=true;}await getCourse(c.id);renderCourse();message('Lesson progress saved.');});},'primary'));}
  }else renderQuiz(pane);
@@ -55,7 +79,7 @@ function renderQuiz(pane){const c=current.course,d=c.data;pane.append(node('h2',
  if(c.status!=='published'||(current.progress?.read_lessons?.length||0)!==d.lessons.length){pane.append(node('p',c.status==='published'?'Read and mark all lessons before taking the test.':'This edition is not open for test attempts.','notice'));return;}
  const f=node('form');f.id='training-test';d.questions.forEach((q,i)=>{const fs=node('fieldset');fs.append(node('legend',`${i+1}. ${q.prompt}`));q.options.forEach((s,j)=>{const l=node('label'),r=node('input');r.type='radio';r.name='q'+i;r.value=j;r.required=true;l.append(r,document.createTextNode(s));fs.append(l);});f.append(fs);});
  const label=node('label'),ack=node('input');ack.type='checkbox';ack.required=true;ack.name='acknowledge';label.append(ack,document.createTextNode('I have read every lesson and completed this test myself.'));f.append(label);const submit=node('button','Submit test','primary');submit.type='submit';f.append(submit);
- f.addEventListener('change',()=>{dirty=true;});f.onsubmit=e=>{e.preventDefault();if(busy||pending||!f.reportValidity())return;const answers=d.questions.map((_,i)=>Number(f.elements['q'+i].value));run(()=>act({op:'submit',id:c.id,answers,acknowledge:ack.checked},async r=>{await getCourse(c.id);renderCourse();const a=r.attempt;message(`${a.passed?'Passed — completion recorded.':'Not passed yet. Review the lessons and try again.'} ${a.correct_count} of ${a.question_count} correct (${a.score}%).`);$('status').scrollIntoView?.({block:'start'});}));};pane.append(f);
+ f.addEventListener('change',()=>{dirty=true;});f.onsubmit=e=>{e.preventDefault();if(busy||pending||!f.reportValidity())return;const answers=d.questions.map((_,i)=>Number(f.elements['q'+i].value));run(()=>act({op:'submit',id:c.id,answers,acknowledge:ack.checked},async r=>{await getCourse(c.id);renderCourse();const a=r.attempt;message(`${a.passed?'Passed — completion recorded.':(current.retake_lock?'Not passed. Lessons and the test are locked for 24 hours.':'Not passed yet.')} ${a.score}%.`);$('status').scrollIntoView?.({block:'start'});}));};pane.append(f);
 }
 function renderManagement(out){const c=current.course,box=card('Manage this training');box.append(node('p','HR managers and administrators can publish, assign and review training. Published lessons and questions are locked; new editions retain earlier completion history.'));const actions=node('div',undefined,'actions');
  if(c.status==='draft'){actions.append(link('Edit draft',courseLink(c.id)+'/edit'),button('Publish course',async()=>{if(!confirm('Publish this reviewed edition for staff to read and take its test? Published content cannot be edited.'))return;await act({op:'publish',id:c.id,version:c.version},async()=>{await getCourse(c.id);renderCourse();message('Course published. Assign it below when staff need to complete it.');});},'primary'));}
