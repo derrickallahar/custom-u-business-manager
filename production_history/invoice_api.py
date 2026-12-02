@@ -27,7 +27,7 @@ def install(app,provider,session,enabled,root,failure):
     @app.get('/invoices.js')
     def invoice_script():return app.response_class((root/'static/invoices.js').read_bytes(),mimetype='text/javascript')
     @app.get('/api/invoices')
-    def invoice_listing():return jsonify(rpc({'op':'list','q':request.args.get('q',''),'page':request.args.get('page','1')}))
+    def invoice_listing():return jsonify(rpc({'op':'list','q':request.args.get('q',''),'page':request.args.get('page','1'),'sort':request.args.get('sort','number')}))
     @app.get('/api/invoices/sources')
     def invoice_sources():
         rec=gate({'op':'sources'});op=request.args.get('op','setup');payload={'op':op}
