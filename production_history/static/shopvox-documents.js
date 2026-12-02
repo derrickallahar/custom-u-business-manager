@@ -21,14 +21,14 @@
    const rows=get('rows');for(const r of data.data){
     const tr=node('tr');tr.dataset.shopvox='true';
     const values=[`ShopVox ${r.number}`,r.customer,'Imported · '+(r.status||'No source status')];
-    if(options.kind==='invoice')values.push('See imported details');
-    values.push(r.total||'—');for(const value of values)tr.append(node('td',value));
+    if(options.kind==='invoice'&&get('invoice-sort')){values.push(r.invoice_date||r.date||'—',r.due_date||'—',r.total||'—','See Imported balances');}
+    else {if(options.kind==='invoice')values.push('See imported details');values.push(r.total||'—');}for(const value of values)tr.append(node('td',value));
     const td=node('td'),a=node('a','Open imported '+options.kind);a.href='/'+options.kind+'s/shopvox/'+encodeURIComponent(r.id);td.append(a);tr.append(td);rows.append(tr);
    }
    const native=mode==='all'?total:0,pages=Math.max(1,Math.ceil(native/50),Math.ceil(data.total/50));
    get('next').dataset.more=page*50<Math.max(native,data.total)?'1':'';
    get('count').textContent=(mode==='all'?total+' Business Manager · ':'')+data.total+' imported from ShopVox · Page '+page+' of '+pages;
-   info.textContent=(mode==='all'?'Up to 50 documents from each source per page. ':'')+'ShopVox records retain their exported details and status. They are historical records; current imported invoice balances are in Imported balances.';
+   info.textContent=(mode==='all'?'Up to 50 documents from each source per page. ':'')+(options.kind==='invoice'&&get('invoice-sort')?'Sort applies to Business Manager invoices only. ':'')+'ShopVox records retain their exported details and status. They are historical records; current imported invoice balances are in Imported balances.';
    if(!rows.children.length)info.textContent='No matching documents. Try the original ShopVox number or customer name.';
   }catch(error){if(error.accessEnded)throw error;if(ticket===epoch)info.textContent=error.message;}
  }
