@@ -331,6 +331,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_proof_responses(app,provider,session,crm_enabled,ROOT,Failure,origin)
     from email_api import install as install_email
     install_email(app,provider,session,crm_enabled,ROOT,Failure)
+    from admin_alert_api import install as install_admin_alerts
+    install_admin_alerts(app,provider,session,crm_enabled,Failure)
     from opening_api import install as install_opening
     install_opening(app,provider,session,crm_enabled,ROOT,Failure)
     from legacy_api import install as install_legacy

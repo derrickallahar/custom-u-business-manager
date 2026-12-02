@@ -35,7 +35,10 @@ def install(app, provider, session, enabled, root, failure):
     def training_action():
         session();request.max_content_length=240000;payload=request.get_json()
         if not isinstance(payload,dict) or payload.get('op') not in WRITE: raise failure('INVALID_REQUEST',400)
-        return jsonify(rpc(payload))
+        result=rpc(payload)
+        if payload['op']=='submit' and (kick:=app.extensions.get('admin_alert_kick')):
+            kick('training',(result.get('attempt') or {}).get('id'))
+        return jsonify(result)
     @app.get('/api/training/<uuid:ident>/guide.pdf')
     def training_guide(ident):
         result=rpc({'op':'get','id':str(ident)})

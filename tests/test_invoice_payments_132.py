@@ -19,7 +19,7 @@ class Provider:
         p=body['payload'];self.calls.append((path,p))
         if 'custom_u_invoices_114' in path:return json.dumps(self.result).encode()
         if 'custom_u_quotes_097' in path:return json.dumps({'data':F['beforeQuote']}).encode()
-        if 'custom_u_email_109' in path:
+        if path.endswith(('custom_u_email_109','custom_u_email_159')):
             if p['op']=='signed':p=json.loads(p['message'])['payload']
             if p['op']=='health':return b'{"ready":true}'
             if p['op']=='list':return b'{"data":[]}'

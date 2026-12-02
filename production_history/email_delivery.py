@@ -15,6 +15,27 @@ def address(v):
     v=v.strip().lower()
     if not 3<=len(v)<=254 or not EMAIL.fullmatch(v) or len(v.split('@')[0])>64 or '..' in v.split('@')[0] or v.startswith('.') or v.split('@')[0].endswith('.'):raise ValueError('EMAIL_RECIPIENT_INVALID')
     return v
+def recipient_lists(to,cc):
+    # Lists are part of the signed review. Never pass a comma-delimited value
+    # or RFC 5322 display names directly to the provider.
+    if not isinstance(to,list) or not isinstance(cc,list) or not 1<=len(to) or len(to)+len(cc)>10:
+        raise ValueError('EMAIL_RECIPIENT_LIMIT')
+    primary=[address(v) for v in to];copy=[address(v) for v in cc]
+    if len(set(primary+copy))!=len(primary)+len(copy):raise ValueError('EMAIL_RECIPIENT_DUPLICATE')
+    return primary,copy
+
+def reply_route(sender_email,admin_email,copy=False):
+    if type(copy) is not bool:raise ValueError('EMAIL_FIELDS_INVALID')
+    primary=address(sender_email)
+    admin=address(admin_email)
+    return primary+', '+admin if copy and admin!=primary else primary
+
+def reply_header(field):
+    if not isinstance(field,str):raise ValueError('EMAIL_FIELDS_INVALID')
+    values=[address(x) for x in field.split(',')]
+    if not 1<=len(values)<=2 or len(set(values))!=len(values):raise ValueError('EMAIL_FIELDS_INVALID')
+    return values[0] if len(values)==1 else values
+
 def clean(v,limit,single=False):
     if not isinstance(v,str) or not 1<=len(v.strip())<=limit or re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]',v) or single and re.search(r'[\r\n]',v):raise ValueError('EMAIL_FIELDS_INVALID')
     return v.strip()
@@ -65,7 +86,9 @@ class Resend:
     def __init__(self,key):self.key=key;self.opener=http.build_opener(NoRedirect())
     def send(self,row):
         checked_pdf(row)
-        body={'from':row['sender'],'to':[row['recipient']],'reply_to':row['reply_to'],'subject':row['subject'],'text':row['message'],'attachments':[{'filename':row['pdf_filename'],'content':row['pdf_base64']}]}
+        to,cc=recipient_lists(row.get('to_recipients') or [row['recipient']],row.get('cc_recipients') or [])
+        body={'from':row['sender'],'to':to,'reply_to':reply_header(row['reply_to']),'subject':row['subject'],'text':row['message'],'attachments':[{'filename':row['pdf_filename'],'content':row['pdf_base64']}]}
+        if cc:body['cc']=cc
         from quote_email import render_quote_email
         html=render_quote_email(row)
         if row.get('kind')=='proof':
@@ -76,9 +99,15 @@ class Resend:
         if html is not None:
             body['html']=html
             if split_signature(row.get('message',''))[1]:body['attachments'].append(logo_attachment())
-        req=http.Request('https://api.resend.com/emails',data=canonical(body).encode(),headers={'Authorization':'Bearer '+self.key,'Content-Type':'application/json','Idempotency-Key':'customu109/'+row['id'],'User-Agent':'CustomU/109'},method='POST')
+        return self._post(body,'customu109/'+row['id'],20)
+    def internal_alert(self,ident,sender,to,subject,message):
+        identifier(ident)
+        body={'from':sender,'to':[address(to)],'subject':clean(subject,160,True),'text':clean(message,2000)}
+        return self._post(body,'customu-admin-alert-159/'+ident,8)
+    def _post(self,body,key,timeout):
+        req=http.Request('https://api.resend.com/emails',data=canonical(body).encode(),headers={'Authorization':'Bearer '+self.key,'Content-Type':'application/json','Idempotency-Key':key,'User-Agent':'CustomU/159'},method='POST')
         try:
-            with self.opener.open(req,timeout=20) as response:
+            with self.opener.open(req,timeout=timeout) as response:
                 raw=response.read(16385)
                 if len(raw)>16384:return ('uncertain',None,'EMAIL_RESPONSE_INVALID')
                 value=json.loads(raw)

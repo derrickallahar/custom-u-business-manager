@@ -1,4 +1,4 @@
-"""Authenticated HR actions. Server/DB timestamps; no email or payroll side effects."""
+"""Authenticated HR actions. Server/DB timestamps and private admin alerts."""
 from datetime import datetime,timezone
 from flask import request,jsonify,make_response
 from workspace_codec import parse,encrypt,passphrase_bytes,MAX_BYTES
@@ -98,7 +98,11 @@ def install(app,provider,session,enabled,root,failure):
                         if not isinstance(pair[field],str) or len(pair[field])!=16:raise ValueError()
                         pair[field]=datetime.strptime(pair[field],'%Y-%m-%dT%H:%M').replace(tzinfo=ZoneInfo('America/Nassau')).isoformat()
             except (ValueError,KeyError,TypeError):raise failure('INVALID_HR_DATA',400) from None
-        return jsonify(rpc(p))
+        result=rpc(p)
+        kind={'leave_request':'time_off','early_request':'early_start'}.get(p['op'])
+        if kind and (kick:=app.extensions.get('admin_alert_kick')):
+            kick(kind,(result.get('data') or {}).get('id'))
+        return jsonify(result)
     @app.post('/api/hr/device')
     def hr_device():
         request.max_content_length=4096;p=request.get_json();_,me=session()

@@ -14,7 +14,7 @@ class Provider(QuoteProvider):
     def __init__(self):super().__init__();self.identity=copy.deepcopy(IDENTITY);self.claims={};self.rows=[]
     def call(self,path,token,body,limit=0):
         if path.endswith('custom_u_document_sender_141'):return json.dumps(self.identity).encode()
-        if path.endswith('custom_u_email_109'):
+        if path.endswith(('custom_u_email_109','custom_u_email_159')):
             p=body['payload'];p=json.loads(p['message'])['payload'] if p.get('op')=='signed' else p
             if p['op']=='list':return json.dumps({'data':self.rows}).encode()
             if p['op']=='claim':

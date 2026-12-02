@@ -1,7 +1,7 @@
 """Private proof editor, deterministic PDFs, and explicit reviewed email sends."""
 import base64,hashlib,json,threading,time,uuid
 from flask import request,jsonify,make_response
-from email_delivery import Settings,Resend,canonical,identifier,checked_pdf,address,clean
+from email_delivery import Settings,Resend,canonical,identifier,checked_pdf,address,reply_route,clean
 from staff_access import can
 from product_images import encode_image,MAX_INPUT
 from proof_data import validate_data
@@ -85,16 +85,17 @@ def install(app,provider,session,enabled,root,failure,origin):
         d=rpc({'op':'get','id':fields['id']},'products.send');row=d['data']
         if row['version']!=fields['version']:raise failure('VERSION_CONFLICT',409)
         packet={**pdf(row,d['images']),'kind':'proof','id':fields['email_id'],'document_id':row['id'],'document_version':row['version'],'document_number':row['number'],
-            'recipient':config.test_to if config.test_mode else address(fields['recipient']),'sender':config.sender,'reply_to':config.reply_to,'subject':('[TEST] ' if config.test_mode else '')+clean(fields['subject'],180,True),'test_delivery':config.test_mode,
+            'recipient':config.test_to if config.test_mode else address(fields['recipient']),'sender':config.sender,'reply_to':reply_route(sender['email'],config.reply_to,fields.get('copy_admin_reply',False)),'subject':('[TEST] ' if config.test_mode else '')+clean(fields['subject'],180,True),'test_delivery':config.test_mode,
             'message':clean(fields['message'],2800)+INTRO+review_link(config,origin,fields['email_id'])+ENDING+footer(sender)}
         return packet
     @app.post('/api/proofs/email-preview')
     def proof_email_preview():
         rec,me=gate('products.send');ready();fields=body(8192)
-        if set(fields)!={'id','version','recipient','subject','message'}:raise failure('INVALID_REQUEST',400)
+        if set(fields)-{'copy_admin_reply'}!={'id','version','recipient','subject','message'}:raise failure('INVALID_REQUEST',400)
         if not lock.acquire(blocking=False):raise failure('PROOF_BUSY',429)
         try:
             try:
+                if type(fields.get('copy_admin_reply',False)) is not bool:raise ValueError()
                 identifier(fields['id']);fields['recipient']=address(fields['recipient']);fields['email_id']=str(uuid.uuid4());packet=packet_for(fields)
             except (ValueError,TypeError,KeyError):raise failure('EMAIL_FIELDS_INVALID',400) from None
             token=config.review({'purpose':'proof135','fields':fields,'packet_sha256':hashlib.sha256(canonical(packet).encode()).hexdigest()},rec['token'])
