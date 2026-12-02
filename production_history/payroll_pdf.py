@@ -65,12 +65,19 @@ def payslip_pdf(s):
         right(money(amount),y,10,bold);y-=len(lines)*14+4
     new_page()
     for line in wrap(s['employee_name'],510,14,True):text(line,44,y,14,True);y-=18
-    for line in wrap('Staff ID: '+s['staff_id'],510):text(line,44,y);y-=14
+    if s.get('staff_id'):
+        for line in wrap('Staff ID: '+s['staff_id'],510):text(line,44,y);y-=14
     y-=6;text('Pay period',44,y,9,color=MUTED);text('Actual payment date',350,y,9,color=MUTED);y-=16
     text(day(s['period_start'])+' — '+day(s['period_end']),44,y,11,True);text(day(s['payment_date']),350,y,11,True);y-=20
     section('Hours and wage rates');text('Base hours paid',52,y);text(str(s['paid_hours'])+' hours',222,y);right(money(s['base_rate'])+(' / pay period' if s['pay_basis']=='salary' else ' / hour'),y);y-=19
     if s['overtime_hours']:
         text('Overtime hours paid',52,y);text(str(s['overtime_hours'])+' hours',222,y);right(money(s['overtime_rate'])+' / hour',y);y-=19
+    attendance=s.get('attendance') or {}
+    if attendance.get('hours_worked') is not None:
+        text('Hours worked this pay period',52,y);right(str(attendance['hours_worked'])+' hours',y);y-=17
+    if s.get('lieu_hours'):
+        text('Time in lieu credited',52,y);right(str(s['lieu_hours'])+' hours',y);y-=17
+        text('Hours worked + time in lieu',52,y);right(str(s['worked_plus_lieu'])+' hours',y);y-=17
     section('Earnings')
     for item in s['earnings']:row(item['name'],item['amount'])
     row('Gross earnings',s['gross'],True);section('Employee deductions')
@@ -95,8 +102,11 @@ def print_html(s):
     def e(value):return escape(str(value),quote=True)
     def rows(items):return ''.join('<tr><td>'+e(x['name'])+'</td><td>'+money(x['amount'])+'</td></tr>' for x in items)
     status='<h2>VOID — retained for history, not a current payment statement</h2>' if s.get('voided') else ''
+    attendance=s.get('attendance') or {}
+    worked=('<br>Hours worked '+e(attendance['hours_worked'])) if attendance.get('hours_worked') is not None else ''
+    lieu=('<br>Time in lieu credited '+e(s['lieu_hours'])+' hours<br>Hours worked + time in lieu '+e(s['worked_plus_lieu'])+' hours') if s.get('lieu_hours') else ''
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><title>'+e(s['payslip_number'])+'</title><style>body{font:12pt Arial;margin:36px;line-height:1.5}table{width:100%;border-collapse:collapse}td{padding:4px}td:last-child{text-align:right}img{width:140px}.total{background:#eee;padding:14px}@media print{a{display:none}}</style>'
     '<img src="/workspace-assets/brand/custom-u-logo.png" alt="Custom U"><h1>Custom U · Payslip</h1><p>Create Your Vision</p>'+status+
-    '<h2>'+e(s['employee_name'])+'</h2><p>Staff ID '+e(s['staff_id'])+' · '+e(s['payslip_number'])+'<br>Pay period '+e(s['period_start'])+' to '+e(s['period_end'])+'<br>Actual payment date '+e(s['payment_date'])+'</p>'
-    '<p>Base hours paid '+e(s['paid_hours'])+' · Wage rate '+money(s['base_rate'])+(' / pay period' if s['pay_basis']=='salary' else ' / hour')+'<br>Overtime hours '+e(s['overtime_hours'])+' · Rate '+(money(s['overtime_rate'])+' / hour' if s['overtime_rate'] is not None else 'Not applicable')+'</p>'
+    '<h2>'+e(s['employee_name'])+'</h2><p>'+(('Staff ID '+e(s['staff_id'])+' · ') if s.get('staff_id') else '')+e(s['payslip_number'])+'<br>Pay period '+e(s['period_start'])+' to '+e(s['period_end'])+'<br>Actual payment date '+e(s['payment_date'])+'</p>'
+    '<p>Base hours paid '+e(s['paid_hours'])+' · Wage rate '+money(s['base_rate'])+(' / pay period' if s['pay_basis']=='salary' else ' / hour')+'<br>Overtime hours '+e(s['overtime_hours'])+' · Rate '+(money(s['overtime_rate'])+' / hour' if s['overtime_rate'] is not None else 'Not applicable')+worked+lieu+'</p>'
     '<h3>Earnings</h3><table>'+rows(s['earnings'])+'</table><p>Gross earnings '+money(s['gross'])+'</p><h3>Employee deductions</h3><table>'+rows(s['deductions'])+'</table><p>Total deductions '+money(s['total_deductions'])+' · Net wages '+money(s['net'])+'</p><h3>Reimbursements</h3><table>'+rows(s['reimbursements'])+'</table><p class="total"><strong>'+('VOID — former recorded amount ' if s.get('voided') else 'Actual total paid ')+money(s['actual_paid'])+'</strong></p><p>Employer contribution: NIB '+money(s['employer_nib'])+' (not deducted from employee wages)</p><h3>'+('Original YTD snapshot (void)' if s.get('voided') else 'Verified year to date')+'</h3><p>Gross '+money(s['ytd']['gross'])+' · Employee NIB '+money(s['ytd']['employee_nib'])+' · Net wages '+money(s['ytd']['net'])+'</p><p>Use your browser’s Print command to print or save this private copy. This uses the same statement and does not record another payment.</p><a href="/hr/payroll">Back to Payroll &amp; Payslips</a></html>')
