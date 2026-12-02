@@ -23,6 +23,10 @@ const command=async(op,more={})=>{
 };
 const settings={recipient:'buyer@example.test',note:'Pickup at the front desk',confirm:true};
 await newJob(1,false,'ready');await newJob(2);await newJob(3,true);await newJob(4);await newJob(5);
+assert.equal((await rpc(1,'configure',settings)).error,'PICKUP_TEST_ONLY');
+assert.equal((await rpc(2,'configure',settings)).error,'PICKUP_TEST_ONLY');
+assert.equal((await rpc(2,'get')).preview_only,true);
+await db.exec('UPDATE custom_u_production.pickup_send_control_161 SET enabled=true WHERE id;');
 assert.equal((await rpc(1,'configure',settings)).error,'PICKUP_REVIEW_REQUIRED');
 assert.equal((await rpc(2,'configure',{...settings,confirm:false})).error,'PICKUP_REVIEW_REQUIRED');
 assert.equal((await rpc(2,'configure',settings)).pickup.ready_at,null);
@@ -30,6 +34,7 @@ assert.equal((await rpc(3,'configure',settings)).pickup.ready_at,null);
 await stage(2,'ready');await stage(3,'ready');await stage(4,'ready');
 assert.equal((await rpc(4,'get')).pickup,null);
 assert.ok((await rpc(2,'get')).pickup.ready_at);
+await db.exec('UPDATE custom_u_production.pickup_send_control_161 SET enabled=false WHERE id;');
 assert.equal((await command('claim')).error,'PICKUP_LIVE_DISABLED');
 await db.exec("SET fixture.role='viewer'");
 assert.equal((await rpc(2,'get')).pickup.recipient,undefined);

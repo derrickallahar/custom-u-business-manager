@@ -7,15 +7,16 @@ const can=k=>me?.role==='admin'||me?.permissions?.[k]===true,canCreate=()=>can('
 function status(s,error=false){el('status').textContent=s;el('status').dataset.error=String(error);if(!el('editor').hidden){el('edit-status').textContent=s;el('edit-status').dataset.error=String(error);}}
 function clear(){el('artwork-link').hidden=true;el('artwork-link').removeAttribute('href');me=null;record=null;dirty=false;el('workspace').hidden=true;el('editor').hidden=true;el('sources-card').hidden=true;for(const id of ['identity','board','source-rows','job-lines','history','job-title','job-number','source-info-detail','gate','release-info','counts','page-info','edit-status'])el(id).replaceChildren();document.querySelectorAll('#job-fields input,#job-fields textarea').forEach(x=>{x.value='';x.checked=false;});el('quotes-nav').hidden=true;el('staff-nav').hidden=true;}
 async function api(path,body){let r;try{r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});}catch{throw Error('Connection failed. Save is not confirmed. Reload the saved job before retrying.');}if(r.status===401||r.status===403){clear();throw Error('Access denied. Return to Workspace to sign in or ask your administrator to check access.');}let d;try{d=await r.json();}catch{throw Error('The server returned an unreadable response. Save is not confirmed; reload before retrying.');}if(!r.ok)throw Error(messages[d.error]||('Request failed: '+(d.error||r.status)));return d;}
-let pickup=null,pickupAvailable=false;
-const pickupMessages={PICKUP_REVIEW_REQUIRED:'Confirm customer pickup and verify the email before saving.',PICKUP_LOCKED:'Pickup settings are locked after the job is ready or cancelled.',PICKUP_NOT_READY:'A saved ready pickup is required.'};
+let pickup=null,pickupAvailable=false,pickupPreviewOnly=true;
+const pickupMessages={PICKUP_TEST_ONLY:'Pickup reminders are in preview. Use a TEST job.',PICKUP_REVIEW_REQUIRED:'Confirm customer pickup and verify the email before saving.',PICKUP_LOCKED:'Pickup settings are locked after the job is ready or cancelled.',PICKUP_NOT_READY:'A saved ready pickup is required.'};
 Object.assign(messages,pickupMessages);
 function pickupControls(){
  if(!record||!pickupAvailable){el('pickup-panel').hidden=true;return;}
  el('pickup-panel').hidden=false;
- const canEdit=can('jobs.edit')&&['planning','in_production'].includes(record.status)&&!pickup?.ready_at&&!pickup?.cancelled_at;
+ const testLimited=pickupPreviewOnly&&!record.is_test;
+ const canEdit=!testLimited&&can('jobs.edit')&&['planning','in_production'].includes(record.status)&&!pickup?.ready_at&&!pickup?.cancelled_at;
  el('pickup-form').hidden=!canEdit;el('pickup-remove').hidden=!pickup;
- el('pickup-collect').hidden=!pickup?.ready_at||!!pickup?.collected_at||!!pickup?.cancelled_at||!can('jobs.progress')||record.status!=='ready';
+ el('pickup-collect').hidden=testLimited||!pickup?.ready_at||!!pickup?.collected_at||!!pickup?.cancelled_at||!can('jobs.progress')||record.status!=='ready';
 }
 function drawPickup(){
  if(!pickupAvailable)return;
@@ -27,7 +28,7 @@ function drawPickup(){
   el('pickup-first').textContent='Ready for pickup: '+record.number+'. Your Custom U order '+record.number+' is ready for pickup. '+note;
   el('pickup-follow').textContent='Pickup reminder: '+record.number+'. A quick reminder that your Custom U order '+record.number+' is still ready for pickup. '+note;
  }
- el('pickup-state').textContent=!p?'Not configured. Delivery and installation will not send pickup reminders.':p.collected_at?'Collected. No further pickup reminders.':p.cancelled_at?'Stopped because the job left Ready or was cancelled.':record.is_test?'Test pickup. No emails will be sent.'+(p.preview_follow_due?' Example follow-up: '+p.preview_follow_due+'.':''):!p.ready_at?'Pickup configured. The queue starts when the job is marked Ready.':p.follow_state?'Follow-up: '+p.follow_state+'.':p.follow_due?'Ready email accepted. Follow-up due '+p.follow_due+' if still here.':p.first_state?'Ready email: '+p.first_state+'.':'Ready. Waiting for the pickup reminder worker.';
+ el('pickup-state').textContent=pickupPreviewOnly&&!record.is_test?'Preview only. Open a TEST job to try it. No customer emails are enabled.':!p?'Not configured. Delivery and installation will not send pickup reminders.':p.collected_at?'Collected. No further pickup reminders.':p.cancelled_at?'Stopped because the job left Ready or was cancelled.':record.is_test?'Test pickup. No emails will be sent.'+(p.preview_follow_due?' Example follow-up: '+p.preview_follow_due+'.':''):!p.ready_at?'Pickup configured. The queue starts when the job is marked Ready.':p.follow_state?'Follow-up: '+p.follow_state+'.':p.follow_due?'Ready email accepted. Follow-up due '+p.follow_due+' if still here.':p.first_state?'Ready email: '+p.first_state+'.':'Ready. Waiting for the pickup reminder worker.';
  pickupControls();
 }
 async function loadPickup(){
@@ -35,12 +36,12 @@ async function loadPickup(){
  const id=record?.id;if(!id)return;
  try{
   const r=await fetch('/api/jobs/'+encodeURIComponent(id)+'/pickup',{credentials:'same-origin',cache:'no-store'});
-  if(r.ok){let data=await r.json();if(record?.id!==id)return;pickup=data.pickup;pickupAvailable=true;drawPickup();}
+  if(r.ok){let data=await r.json();if(record?.id!==id)return;pickup=data.pickup;pickupPreviewOnly=data.preview_only!==false;pickupAvailable=true;drawPickup();}
  }catch{ /* Production continues to work when the optional pickup panel is unavailable. */ }
 }
 async function changePickup(body){
  if(!record)return;
- const r=await api('/api/jobs/'+encodeURIComponent(record.id)+'/pickup',body);pickup=r.pickup;drawPickup();
+ const r=await api('/api/jobs/'+encodeURIComponent(record.id)+'/pickup',body);pickup=r.pickup;pickupPreviewOnly=r.preview_only!==false;drawPickup();
 }
 el('pickup-form').onsubmit=e=>{e.preventDefault();if(!busy&&e.target.reportValidity())run(()=>changePickup({op:'configure',recipient:el('pickup-recipient').value,note:el('pickup-note').value,confirm:el('pickup-confirm').checked}));};
 el('pickup-remove').onclick=()=>run(()=>changePickup({op:'remove'}));

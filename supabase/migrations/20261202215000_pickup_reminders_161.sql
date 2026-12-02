@@ -37,7 +37,7 @@ CREATE OR REPLACE TRIGGER pickup_job_stage_161 AFTER UPDATE OF status ON custom_
 CREATE OR REPLACE FUNCTION public.custom_u_pickup_161(payload jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
 DECLARE op text:=payload->>'op'; jid uuid; j custom_u_production.jobs_103%ROWTYPE; p custom_u_production.pickup_reminders_161%ROWTYPE;
- addr text:=lower(btrim(payload->>'recipient')); note_text text:=btrim(coalesce(payload->>'note','')); cap jsonb;
+ preview_only boolean; addr text:=lower(btrim(payload->>'recipient')); note_text text:=btrim(coalesce(payload->>'note','')); cap jsonb;
 BEGIN
  IF jsonb_typeof(payload) IS DISTINCT FROM 'object' OR octet_length(payload::text)>4000 OR op IS NULL OR op NOT IN ('get','configure','remove','collect') OR coalesce(payload->>'id','')!~'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN RETURN jsonb_build_object('error','INVALID_REQUEST');END IF;
  cap:=CASE op WHEN 'collect' THEN jsonb_build_object('op','transition','status','completed') WHEN 'get' THEN jsonb_build_object('op','get') ELSE jsonb_build_object('op','save') END;
@@ -45,6 +45,8 @@ BEGIN
  jid:=(payload->>'id')::uuid;
  SELECT * INTO j FROM custom_u_production.jobs_103 WHERE id=jid FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('error','NOT_FOUND');END IF;
+ preview_only:=NOT EXISTS(SELECT 1 FROM custom_u_production.pickup_send_control_161 WHERE id AND enabled);
+ IF preview_only AND NOT j.is_test AND op<>'get' THEN RETURN jsonb_build_object('error','PICKUP_TEST_ONLY');END IF;
  IF op='configure' THEN
   IF j.status NOT IN ('planning','in_production') OR payload->'confirm' IS DISTINCT FROM 'true'::jsonb
      OR coalesce(addr,'') !~ '^[A-Za-z0-9.!#$%&''*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$' OR length(addr)>254
@@ -65,8 +67,8 @@ BEGIN
   IF NOT FOUND AND NOT EXISTS (SELECT 1 FROM custom_u_production.pickup_reminders_161 WHERE job_id=jid AND collected_at IS NOT NULL) THEN RETURN jsonb_build_object('error','PICKUP_NOT_READY');END IF;
  END IF;
  SELECT * INTO p FROM custom_u_production.pickup_reminders_161 WHERE job_id=jid;
- IF NOT FOUND THEN RETURN jsonb_build_object('pickup',null);END IF;
- RETURN jsonb_build_object('pickup',(to_jsonb(p)||jsonb_build_object('preview_follow_due',CASE WHEN p.ready_at IS NOT NULL THEN custom_u_production.pickup_due_161((p.ready_at AT TIME ZONE 'America/Nassau')::date) END))-ARRAY['first_claim','follow_claim','configured_by','collected_by']-
+ IF NOT FOUND THEN RETURN jsonb_build_object('pickup',null,'preview_only',preview_only);END IF;
+ RETURN jsonb_build_object('preview_only',preview_only,'pickup',(to_jsonb(p)||jsonb_build_object('preview_follow_due',CASE WHEN p.ready_at IS NOT NULL THEN custom_u_production.pickup_due_161((p.ready_at AT TIME ZONE 'America/Nassau')::date) END))-ARRAY['first_claim','follow_claim','configured_by','collected_by']-
  CASE WHEN custom_u_production.jobs_access_103(jsonb_build_object('op','save')) THEN ARRAY[]::text[] ELSE ARRAY['recipient','note']::text[] END);
 END $$;
 REVOKE ALL ON FUNCTION custom_u_production.pickup_due_161(date),custom_u_production.pickup_job_stage_161(),public.custom_u_pickup_161(jsonb) FROM PUBLIC,anon,authenticated;
