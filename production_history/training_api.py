@@ -5,7 +5,7 @@ from workspace_codec import parse
 from training_pdf import guide_pdf
 
 READ = {'list', 'get', 'report'}
-WRITE = {'save', 'publish', 'archive', 'assign', 'read', 'submit'}
+WRITE = {'save', 'publish', 'archive', 'assign', 'read', 'submit', 'ack_retake'}
 
 def install(app, provider, session, enabled, root, failure):
     def rpc(payload, limit=8*1024*1024):
@@ -39,6 +39,7 @@ def install(app, provider, session, enabled, root, failure):
     @app.get('/api/training/<uuid:ident>/guide.pdf')
     def training_guide(ident):
         result=rpc({'op':'get','id':str(ident)})
+        if result.get('retake_lock'): raise failure('TRAINING_RETAKE_LOCKED',409)
         # The employee guide never includes the answer key, even for managers.
         raw=guide_pdf(result['course']['data'])
         response=make_response(raw);response.headers['Content-Type']='application/pdf'
@@ -48,6 +49,7 @@ def install(app, provider, session, enabled, root, failure):
     def training_key(ident):
         if rpc({'op':'list'}).get('manager') is not True: raise failure('ACCESS_DENIED',403)
         result=rpc({'op':'get','id':str(ident)})
+        if result.get('retake_lock'): raise failure('TRAINING_RETAKE_LOCKED',409)
         if any('correct_index' not in q for q in result['course']['data']['questions']): raise failure('ACCESS_DENIED',403)
         response=make_response(guide_pdf(result['course']['data'],answer_key=True));response.headers['Content-Type']='application/pdf'
         response.headers['Content-Disposition']='attachment; filename="CustomU_Training_Answer_Key.pdf"'

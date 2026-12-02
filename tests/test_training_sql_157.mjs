@@ -1,0 +1,57 @@
+import fs from 'node:fs';import assert from 'node:assert/strict';import {PGlite} from '@electric-sql/pglite';
+const db=new PGlite(),uid=n=>'12700000-0000-4000-8000-'+String(n).padStart(12,'0');
+await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE SCHEMA auth;CREATE SCHEMA custom_u_production;
+CREATE TABLE auth.users(id uuid PRIMARY KEY,email text);
+CREATE TABLE custom_u_production.staff_members(user_id uuid PRIMARY KEY,role text,active boolean);
+CREATE TABLE custom_u_production.staff_access_102(user_id uuid PRIMARY KEY,active boolean);
+CREATE TABLE custom_u_production.hr_records_115(kind text,employee_id uuid,data jsonb);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT nullif(current_setting('test.uid',true),'')::uuid $$;
+CREATE FUNCTION custom_u_production.session_access_102() RETURNS jsonb LANGUAGE sql SET search_path='' AS $$ SELECT jsonb_build_object('user_id',user_id,'role',role) FROM custom_u_production.staff_members WHERE user_id=auth.uid() AND active AND current_setting('test.allowed',true)='yes' $$;
+CREATE FUNCTION custom_u_production.catalogue_text_108(v jsonb,maxlen int,required boolean) RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT jsonb_typeof(v)='string' AND length(v#>>'{}')<=maxlen AND (NOT required OR length(btrim(v#>>'{}'))>0); $$;
+GRANT USAGE ON SCHEMA custom_u_production TO authenticated;
+`);
+const sql=fs.readFileSync('supabase/migrations/'+fs.readdirSync('supabase/migrations').find(x=>x.endsWith('_hr_training_127.sql')),'utf8');await db.exec(sql);await db.exec(sql);
+for(let i=1;i<=4;i++){await db.query('INSERT INTO auth.users VALUES($1,$2)',[uid(i),`user${i}@example.invalid`]);await db.query('INSERT INTO custom_u_production.staff_members VALUES($1,$2,true)',[uid(i),i===1?'admin':'production']);await db.query('INSERT INTO custom_u_production.staff_access_102 VALUES($1,true)',[uid(i)]);}
+await db.query("INSERT INTO custom_u_production.hr_records_115 VALUES('manager',$1,'{\"active\":true}')",[uid(3)]);
+let n=100;const as=async(id,allowed='yes')=>{await db.query("SELECT set_config('test.uid',$1,false),set_config('test.allowed',$2,false)",[id?uid(id):'',allowed]);};
+const call=async p=>(await db.query('SELECT public.custom_u_training_127($1::jsonb) r',[JSON.stringify(p)])).rows[0].r;
+const action=async p=>call({request_id:uid(++n),...p});const err=async(p,code)=>assert.equal((await action(p)).error,code);
+
+const retakeSql=fs.readFileSync('supabase/migrations/20261202213000_training_retake_157.sql','utf8');
+await db.exec(retakeSql);await db.exec(retakeSql);
+const input=process.argv[2]?JSON.parse(fs.readFileSync(process.argv[2],'utf8')):{courses:Array.from({length:7},(_,i)=>({title:'Fictional equipment '+i,edition:'1',summary:'Fictional test fixture',estimated_minutes:10,pass_percent:100,lessons:[{title:'Lesson',body:'Practice'}],questions:Array.from({length:10},(_,j)=>({prompt:'Question '+j,options:['A','B'],correct_index:0,explanation:'A is correct'}))}))};
+assert.equal(input.courses.length,7);
+await as(1);
+for(let j=0;j<input.courses.length;j++){
+ const data=input.courses[j],id=uid(60+j);
+ assert.equal(data.pass_percent,100);
+ let r=await action({op:'save',id,version:0,data});assert.equal(r.status,'draft',JSON.stringify(r));
+ r=await action({op:'publish',id,version:1});assert.equal(r.status,'published');
+}
+const id=uid(60),equipment=input.courses[0],answers=equipment.questions.map(q=>q.correct_index);
+await as(2);
+let r=await call({op:'list'});assert.equal(r.courses.find(c=>c.id===id).assigned,false);
+for(let i=0;i<equipment.lessons.length;i++)await action({op:'read',id,lesson:i});
+const wrong=answers.map((a,i)=>i===0?(a+1)%equipment.questions[0].options.length:a);
+const fail={op:'submit',id,answers:wrong,acknowledge:true,request_id:uid(++n)};
+r=await call(fail);assert.equal(r.attempt.passed,false);assert.equal(r.attempt.score,90);assert.equal('answers' in r.attempt,false);
+assert.deepEqual(await call(fail),r);const attempt=r.attempt.id,submitted=Date.parse(r.attempt.submitted_at);
+r=await call({op:'get',id});assert.equal(Date.parse(r.retake_lock.unlock_at)-submitted,86400000);assert.equal(r.retake_lock.score,90);
+assert.deepEqual(r.course.data.lessons,[]);assert.deepEqual(r.course.data.questions,[]);assert.deepEqual(r.attempts,[]);
+await err({op:'read',id,lesson:0},'TRAINING_RETAKE_LOCKED');await err({op:'submit',id,answers,acknowledge:true},'TRAINING_RETAKE_LOCKED');
+assert.deepEqual((await call({op:'list'})).retake_notices,[]);
+await as(4);r=await call({op:'get',id});assert.equal(r.retake_lock,undefined);assert.equal('correct_index' in r.course.data.questions[0],false);
+assert.deepEqual((await call({op:'list'})).retake_notices,[]);
+await db.query("UPDATE custom_u_production.training_attempts_127 SET submitted_at=clock_timestamp()-interval '23 hours 59 minutes' WHERE id=$1",[attempt]);
+await as(2);await err({op:'submit',id,answers,acknowledge:true},'TRAINING_RETAKE_LOCKED');
+await db.query("UPDATE custom_u_production.training_attempts_127 SET submitted_at=clock_timestamp()-interval '24 hours' WHERE id=$1",[attempt]);
+r=await call({op:'get',id});assert.equal(r.retake_lock,undefined);assert.equal(r.course.data.lessons.length,equipment.lessons.length);
+r=await call({op:'list'});assert.deepEqual(r.retake_notices,[{course_id:id,title:equipment.title,notice_id:attempt}]);
+assert.deepEqual((await call({op:'list'})).retake_notices,r.retake_notices);
+assert.equal((await action({op:'ack_retake',id,notice_id:attempt})).acknowledged,true);
+assert.equal((await action({op:'ack_retake',id,notice_id:attempt})).acknowledged,true);
+assert.deepEqual((await call({op:'list'})).retake_notices,[]);
+r=await action({op:'submit',id,answers,acknowledge:true});assert.equal(r.attempt.passed,true);assert.equal(r.attempt.score,100);
+const general=(await call({op:'list'})).courses.find(c=>c.pass_percent===80);assert.ok(general);
+await db.exec('SET ROLE authenticated');await assert.rejects(()=>db.query('SELECT * FROM custom_u_production.training_retake_seen_157'),/permission denied/);await db.exec('RESET ROLE');
+await db.close();console.log('PASS: all seven course fixtures validate with 100%; the original course stays 80%; the exact 24-hour deadline is enforced; read/retake and private notices are isolated per employee; dismiss and request retries are idempotent; no answer key is exposed.');
