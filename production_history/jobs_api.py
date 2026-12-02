@@ -32,3 +32,28 @@ def install(app,provider,session,enabled,root,failure):
         request.max_content_length=16000;body=request.get_json()
         if not isinstance(body,dict) or body.get('op') not in ('create','save','transition','reopen'):raise failure('INVALID_REQUEST',400)
         return rpc(body)
+
+    def pickup_rpc(payload):
+        rec,me=session()
+        if not enabled:raise failure('CUSTOMERS_NOT_ENABLED',409)
+        op=payload.get('op')
+        scope={'op':'get'} if op=='get' else {'op':'transition','status':'completed'} if op=='collect' else {'op':'save'}
+        if not allowed(me,'jobs',scope):raise failure('ACCESS_DENIED',403)
+        result=parse(provider.call('/rest/v1/rpc/custom_u_pickup_161',rec['token'],{'payload':payload},limit=12000))
+        if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
+        if result.get('error'):
+            code=result['error'];raise failure(code,403 if code=='ACCESS_DENIED' else 404 if code=='NOT_FOUND' else 409)
+        if not allowed(provider.access(rec['token']),'jobs',scope):raise failure('ACCESS_DENIED',403)
+        return jsonify(result)
+
+    @app.get('/api/jobs/<uuid:ident>/pickup')
+    def pickup_get(ident):
+        return pickup_rpc({'op':'get','id':str(ident)})
+
+    @app.post('/api/jobs/<uuid:ident>/pickup')
+    def pickup_change(ident):
+        request.max_content_length=4000
+        body=request.get_json()
+        if not isinstance(body,dict) or set(body)-{'op','recipient','note','confirm'} or body.get('op') not in ('configure','remove','collect'):
+            raise failure('INVALID_REQUEST',400)
+        return pickup_rpc({**body,'id':str(ident)})
