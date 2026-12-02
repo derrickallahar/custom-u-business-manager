@@ -8,14 +8,16 @@ from team_rules import checked_file
 
 PRIVATE={'profile','document','audit','profile_save','document_add','document_active','board_save'}
 READ={'status','directory','profile','document','audit','board','messages'}
-WRITE={'submit_identifiers','profile_save','document_add','document_active','board_save','ack_board','send','read','board_seen'}
+WRITE={'submit_identifiers','submit_first_sign_in','profile_save','document_add','document_active','board_save','ack_board','send','read','board_seen'}
 
 def install(app,provider,session,enabled,root,failure):
     def rpc(p,limit=8*1024*1024):
         rec,me=session()
         if not enabled:raise failure('CUSTOMERS_NOT_ENABLED',409)
         def call(payload):
-            endpoint='custom_u_team_attention_139' if payload.get('op') in ('status','board_seen') else 'custom_u_team_116'
+            op=payload.get('op')
+            endpoint=('custom_u_first_sign_in_150' if op in ('status','submit_first_sign_in')
+                      else 'custom_u_team_attention_139' if op=='board_seen' else 'custom_u_team_116')
             r=parse(provider.call('/rest/v1/rpc/'+endpoint,rec['token'],{'payload':payload},limit=limit))
             if not isinstance(r,dict):raise failure('INVALID_PROVIDER_RESPONSE')
             if 'error' in r:raise failure(r['error'],403 if r['error']=='ACCESS_DENIED' else 404 if r['error']=='NOT_FOUND' else 409)

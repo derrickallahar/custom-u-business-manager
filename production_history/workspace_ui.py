@@ -47,7 +47,7 @@ def install(app, root):
                          '<script src="/workspace-assets/team-chat.js?v=116.1" defer></script>'
                          '<link rel="stylesheet" href="/workspace-assets/workspace-alerts.css?v=139">'
                          '<script src="/workspace-assets/workspace-alerts.js?v=139" defer></script>'
-                         '<script src="/team-notifications.js?v=139" defer></script>'
+                         '<script src="/team-notifications.js?v=150" defer></script>'
                          '<script src="/quote-response-alerts.js?v=139" defer></script>'
                          '<script src="/proof-response-alerts.js?v=139" defer></script>')
             response.set_data(html.replace('</head>', additions + '</head>', 1))

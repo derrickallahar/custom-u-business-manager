@@ -15,9 +15,9 @@ class Attention(unittest.TestCase):
         p=Provider();app=create_app(p,ORIGIN,'',True,enforce_devices=False);c=app.test_client()
         self.assertEqual(c.get('/api/team?op=status',base_url=ORIGIN).status_code,401)
         r=c.post('/api/login',json={'email':'fixture@example.invalid','password':'fixture'},headers={'Origin':ORIGIN},base_url=ORIGIN);self.assertEqual(r.status_code,200)
-        r=c.get('/api/team?op=status',base_url=ORIGIN);self.assertEqual(r.json['latest_message_id'],'3');self.assertTrue(p.calls[-1][0].endswith('custom_u_team_attention_139'))
+        r=c.get('/api/team?op=status',base_url=ORIGIN);self.assertEqual(r.json['latest_message_id'],'3');self.assertTrue(p.calls[-1][0].endswith('custom_u_first_sign_in_150'))
         payload={'op':'board_seen','items':[{'id':'00000000-0000-4000-8000-000000000010','version':1}]}
-        r=c.post('/api/team/action',json=payload,headers={'Origin':ORIGIN},base_url=ORIGIN);self.assertEqual(r.status_code,200);self.assertEqual(p.calls[-1][1]['payload'],payload)
+        r=c.post('/api/team/action',json=payload,headers={'Origin':ORIGIN},base_url=ORIGIN);self.assertEqual(r.status_code,200);self.assertEqual(p.calls[-1][1]['payload'],payload);self.assertTrue(p.calls[-1][0].endswith('custom_u_team_attention_139'))
         self.assertEqual(c.post('/api/team/action',json=payload,headers={'Origin':'https://elsewhere.invalid'},base_url=ORIGIN).status_code,403)
         c.get('/api/team?op=board',base_url=ORIGIN);self.assertTrue(p.calls[-1][0].endswith('custom_u_team_116'))
         for path in ['/','/quotes/new','/invoices/new','/proofs/new','/catalogues/new','/hr','/team','/jobs','/hr/training']:
