@@ -8,17 +8,54 @@ const INTAKE_PERSONAL=['birth_date','emergency_name','emergency_relationship','e
 const nassauDate=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Nassau',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 let access=null,people=[],peer='',employee='',profile=null,thread=[],boardPage=1,boardTotal=0,tab='messages',busy=false,preparing=false,pending=null,epoch=0,threadEpoch=0,profileEpoch=0,profileDirty=false,polling=false;
 const errors={FIRST_SIGN_IN_ALREADY_SUBMITTED:'Your first-sign-in details are already complete. Contact HR for corrections.',IDENTIFICATION_REQUIRED:'Enter at least one identification number.',INVALID_BIRTH_DATE:'Enter a valid date of birth that is not in the future.',INVALID_EMERGENCY_PHONE:'Enter a valid emergency contact phone number.',STAFF_TITLE_ADMIN_ONLY:'Only an administrator can change employee names and job titles.',MESSAGE_RATE_LIMIT:'Please wait a minute before sending more messages.',ACCESS_DENIED:'Your access has changed. Sign in again from an approved computer.',VERSION_CONFLICT:'This record changed. Refresh it before saving again.',IDENTIFIERS_ALREADY_SUBMITTED:'Your identification details were already submitted. HR can make any later corrections.',REQUEST_CONFLICT:'This retry does not match the original request.',INVALID_TEAM_DATA:'Check the entered dates, fields and values.',INVALID_EMPLOYEE_FILE:'Choose a valid PDF, JPG or PNG no larger than 5 MB.',EMPLOYEE_FILE_INTEGRITY_FAILED:'The stored document did not pass its integrity check.',TEAM_STORAGE_LIMIT:'The retained HR files/history have reached the storage allowance. Contact your administrator before adding more.',RECIPIENT_UNAVAILABLE:'This team member no longer has active access.',NOT_FOUND:'This record is unavailable.',APPROVED_COMPUTER_REQUIRED:'Use an approved work computer.',ADMIN_MOBILE_ONLY:'Only administrators can use mobile devices.'};
+let formerEnabled=false,formerSaving=false,formerRetry=null;
+const formerVisible=()=>access?.admin===true&&formerEnabled;
+function formerStatus(text){$('former-status').textContent=text;}
+function clearFormer(){formerRetry=null;$('former-employees').hidden=true;$('former-form').reset();$('former-add').open=false;$('former-list').replaceChildren();formerStatus('');}
+async function formerRequest(payload){
+ const r=await fetch('/api/payroll/action',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok||d.error)throw Error(({INVALID_FORMER_EMPLOYEE:'Enter a name and, if known, a last day worked that is not in the future.',ACCESS_DENIED:'Only administrators can manage former employee records.',INVALID_OPERATION:'The former employee update is not available yet.'})[d.error]||'The former employee request was not confirmed. Check your connection and try again.');
+ return d;
+}
+function formerRow(p){
+ const row=el('article',undefined,'line'),bar=el('div',undefined,'bar');
+ row.append(el('h3',p.name),el('p',p.employee_status==='former'?'Former employee · Payroll only'+(p.ended_on?' · Last day '+p.ended_on:''):'Existing staff account · Sign-in inactive'));
+ const profile=el('a','Open pay profile');profile.href='/hr/payroll?employee='+encodeURIComponent(p.id);
+ const run=el('a','New pay run');run.href='/hr/payroll?new_for='+encodeURIComponent(p.id);
+ bar.append(profile,run);row.append(bar);return row;
+}
+async function loadFormer(){
+ if(!formerVisible())return;
+ const ticket=epoch;
+ try{const d=await formerRequest({op:'former_list'});if(ticket!==epoch||!formerVisible())return;
+  $('former-list').replaceChildren(...d.people.map(formerRow));
+  if(!d.people.length)$('former-list').append(el('p','No former employee profiles or inactive staff accounts yet.','muted'));
+ }catch(e){if(ticket===epoch&&formerVisible())formerStatus(e.message);}
+}
+$('former-form').onsubmit=async e=>{
+ e.preventDefault();if(formerSaving||!formerVisible())return;
+ const form=e.currentTarget, payload={op:'former_save',employee_name:form.elements.employee_name.value.trim(),ended_on:form.elements.ended_on.value||null};
+ if(!payload.employee_name){formerStatus('Enter the former employee’s full name.');return;}
+ const key=JSON.stringify(payload);if(formerRetry?.key!==key)formerRetry={key,id:crypto.randomUUID()};
+ const ticket=epoch;formerSaving=true;lock();formerStatus('Adding former employee…');
+ try{const d=await formerRequest({...payload,request_id:formerRetry.id});if(ticket!==epoch||!formerVisible())return;
+  formerRetry=null;form.reset();$('former-add').open=false;formerStatus('Former employee added. No invitation was sent.');
+  $('former-list').prepend(formerRow(d.data));await loadFormer();
+ }catch(err){if(ticket===epoch&&formerVisible())formerStatus(err.message);}
+ finally{formerSaving=false;lock();}
+};
 const msg=(text,error=false)=>{$('status').textContent=text;$('status').dataset.error=String(error);};
 const name=id=>people.find(p=>p.id===id)?.email||'Team member';
 const time=value=>new Intl.DateTimeFormat('en-US',{timeZone:'America/Nassau',dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
-function clear(){epoch++;threadEpoch++;profileEpoch++;access=null;people=[];peer=employee='';profile=null;thread=[];seenThrough.clear();seenBulletins.clear();pending=null;profileDirty=false;for(const f of document.querySelectorAll('form'))f.reset();for(const id of ['people','thread','board','documents','intake','history'])$(id).replaceChildren();$('workspace').hidden=true;$('history-card').hidden=true;$('retry').hidden=true;window.CustomUShell?.clear();}
+function clear(){clearFormer();formerEnabled=false;epoch++;threadEpoch++;profileEpoch++;access=null;people=[];peer=employee='';profile=null;thread=[];seenThrough.clear();seenBulletins.clear();pending=null;profileDirty=false;for(const f of document.querySelectorAll('form'))f.reset();for(const id of ['people','thread','board','documents','intake','history'])$(id).replaceChildren();$('workspace').hidden=true;$('history-card').hidden=true;$('retry').hidden=true;window.CustomUShell?.clear();}
 async function request(p,write=false){let r;try{r=await fetch(write?'/api/team/action':'/api/team?'+new URLSearchParams(p),{method:write?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:write?{'Content-Type':'application/json'}:undefined,body:write?JSON.stringify(p):undefined});}catch{throw Object.assign(Error('Connection interrupted. This action is not confirmed.'),{uncertain:write});}
  let d;try{d=await r.json();}catch{throw Object.assign(Error('The response could not be read. This action is not confirmed.'),{uncertain:write});}
  if(!r.ok||d.error){if(r.status===401||r.status===403)clear();throw Object.assign(Error(errors[d.error]||'The team service is unavailable. Check that the 116 database update has finished.'),{uncertain:write&&r.status>=500});}return d;}
-function lock(){for(const field of ['full_name','job_title'])document.querySelector('#profile-form [name='+field+']').readOnly=!access?.admin;const blocked=busy||preparing||!!pending;for(const c of document.querySelectorAll('#workspace button,#workspace input,#workspace select,#workspace textarea'))c.disabled=blocked;$('retry').hidden=!pending||busy;$('retry-action').disabled=busy;$('logout').disabled=busy||preparing;document.querySelector('#message-form button').disabled=blocked||!people.find(p=>p.id===peer)?.active;$('older-messages').disabled=blocked;$('previous-board').disabled=blocked||boardPage===1;$('next-board').disabled=blocked||boardPage*25>=boardTotal;$('profile-history').disabled=blocked||!profile;}
+function lock(){for(const field of ['full_name','job_title'])document.querySelector('#profile-form [name='+field+']').readOnly=!access?.admin;const blocked=busy||preparing||!!pending;for(const c of document.querySelectorAll('#workspace button,#workspace input,#workspace select,#workspace textarea'))c.disabled=blocked;$('retry').hidden=!pending||busy;$('retry-action').disabled=busy;$('logout').disabled=busy||preparing;document.querySelector('#message-form button').disabled=blocked||!people.find(p=>p.id===peer)?.active;$('older-messages').disabled=blocked;$('previous-board').disabled=blocked||boardPage===1;$('next-board').disabled=blocked||boardPage*25>=boardTotal;$('profile-history').disabled=blocked||!profile;for(const c of $('former-form').elements)c.disabled=blocked||formerSaving;}
 function button(label,fn){const b=el('button',label);b.type='button';b.onclick=fn;return b;}
 async function safe(fn){try{await fn();}catch(e){msg(e.message,true);}}
-async function refreshAccess(){const ticket=epoch;const d=await request({op:'status'});if(ticket!==epoch)return;const lost=access?.manager&&!d.manager;access=d;$('tab-employees').hidden=!d.manager;$('tab-setup').hidden=!d.onboarding_required;$('new-bulletin').hidden=$('board-filter-label').hidden=!d.manager;
+async function refreshAccess(){const ticket=epoch;const d=await request({op:'status'});if(ticket!==epoch)return;const lost=access?.manager&&!d.manager;access=d;if(formerVisible()){$('former-employees').hidden=false;$('former-form').elements.ended_on.max=nassauDate();}else clearFormer();$('tab-employees').hidden=!d.manager;$('tab-setup').hidden=!d.onboarding_required;$('new-bulletin').hidden=$('board-filter-label').hidden=!d.manager;
  if(lost){$('profile-form').reset();$('document-form').reset();$('profile-content').hidden=true;$('bulletin-form').reset();$('bulletin-editor').hidden=true;$('history-card').hidden=true;for(const id of ['documents','intake','history'])$(id).replaceChildren();profile=null;employee='';profileDirty=false;profileEpoch++;if(tab==='employees')switchTab('messages');}
  $('intake-identifiers').hidden=!d.identifiers_required;
  $('intake-intro').textContent=d.previous_intake?'Please complete the updated form once, even if you submitted details before. Enter your date of birth, an emergency contact and at least one identification number.':'Enter your date of birth, an emergency contact and at least one identification number. This information is sent privately to HR.';
@@ -50,7 +87,7 @@ async function write(payload,refresh,retry=false){if(busy||preparing||pending&&!
   if(work.refresh==='setup'){$('intake-form').reset();await refreshAccess();switchTab('messages');}
   if(ticket===epoch)msg(work.refresh==='setup'?'Your details were submitted to HR. Contact HR for any corrections.':'Saved. Records are up to date.');
  }catch(e){if(ticket!==epoch){msg(e.message,true);return;}if(saved)msg('Saved, but the refreshed records could not be loaded. Refresh this page.',true);else{if(!e.uncertain)pending=null;msg(e.message,true);}}finally{busy=false;lock();}}
-function switchTab(next){if(!['messages','board','employees','setup'].includes(next)||next==='employees'&&!access?.manager||next==='setup'&&!access?.onboarding_required)next='messages';tab=next;for(const b of document.querySelectorAll('[data-tab]')){const active=b.dataset.tab===next;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;$('panel-'+b.dataset.tab).hidden=!active;}if(location.hash!=='#'+next)historyReplace(next);if(next==='board')safe(board);}
+function switchTab(next){if(!['messages','board','employees','setup'].includes(next)||next==='employees'&&!access?.manager||next==='setup'&&!access?.onboarding_required)next='messages';tab=next;for(const b of document.querySelectorAll('[data-tab]')){const active=b.dataset.tab===next;b.setAttribute('aria-selected',String(active));b.tabIndex=active?0:-1;$('panel-'+b.dataset.tab).hidden=!active;}if(location.hash!=='#'+next)historyReplace(next);if(next==='board')safe(board);if(next==='employees'&&formerVisible())loadFormer();}
 function historyReplace(next){window.history.replaceState(null,'','#'+next);}
 for(const b of document.querySelectorAll('[data-tab]')){b.onclick=()=>{if(!busy&&!pending&&!preparing)switchTab(b.dataset.tab);};b.onkeydown=e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const tabs=[...document.querySelectorAll('[data-tab]')].filter(x=>!x.hidden);const i=tabs.indexOf(b),n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];n.click();n.focus();};}
 window.addEventListener('hashchange',()=>{if(access&&!busy&&!pending)switchTab(location.hash.slice(1));});
@@ -83,6 +120,6 @@ setInterval(poll,20000);
 let messagePolling=false;
 setInterval(async()=>{if(messagePolling||polling||document.hidden||!access||tab!=='messages'||!peer||busy||pending||preparing)return;messagePolling=true;try{await messages();}catch(e){msg(e.message,true);}finally{messagePolling=false;}},2000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll();});
-async function boot(){try{const r=await fetch('/api/session',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Sign in from your approved work computer.');const s=await r.json();await refreshAccess();if(!access)return;$('identity').textContent=s.me.email;$('workspace').hidden=false;window.CustomUShell?.setSession(s);await directory();switchTab(location.hash.slice(1)||'messages');msg('Team hub ready. Times are shown in Nassau time.');}catch(e){clear();msg(e.message,true);}}
+async function boot(){try{const r=await fetch('/api/session',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Sign in from your approved work computer.');const s=await r.json();formerEnabled=s.payroll_enabled===true;await refreshAccess();if(!access)return;$('identity').textContent=s.me.email;$('workspace').hidden=false;window.CustomUShell?.setSession(s);await directory();switchTab(location.hash.slice(1)||'messages');msg('Team hub ready. Times are shown in Nassau time.');}catch(e){clear();msg(e.message,true);}}
 boot();
 })();

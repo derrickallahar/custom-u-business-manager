@@ -5,12 +5,13 @@ from json import dumps
 from flask import request,jsonify,abort
 from workspace_codec import parse,encrypt,passphrase_bytes,MAX_BYTES
 
-OPS={'home','run','statement','preview','access_save','opening_save','save','approve','reopen','pay','pay_history','void','discard','pay_profile','pay_profile_save','salary_save','salary_archive','review_save','prefill','nib_category_save'}
+OPS={'former_list','former_save','home','run','statement','preview','access_save','opening_save','save','approve','reopen','pay','pay_history','void','discard','pay_profile','pay_profile_save','salary_save','salary_archive','review_save','prefill','nib_category_save'}
 
 def install(app,provider,session,enabled,root,failure):
     def call(p):
         if not enabled:abort(404)
         rec,me=session()
+        if p.get('op') in ('former_list','former_save') and me.get('role')!='admin':raise failure('ACCESS_DENIED',403)
         from device_access import digest
         body={**p,'device_digest':digest()}
         result=parse(provider.call('/rest/v1/rpc/custom_u_payroll_158',rec['token'],{'payload':body},limit=MAX_BYTES))

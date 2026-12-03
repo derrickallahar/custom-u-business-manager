@@ -40,7 +40,22 @@ class PayrollAPI(unittest.TestCase):
         self.assertEqual(self.post('/api/payroll/action',{'op':'home','device_digest':'fake'}).status_code,400)
         response=self.post('/api/payroll/action',{'op':'home'});self.assertEqual(response.status_code,200);self.assertEqual(response.headers['Cache-Control'],'no-store')
         self.assertIn('device_digest',self.provider.calls[-1][1]['payload']);self.assertTrue(self.provider.calls[-1][0].endswith('custom_u_payroll_158'))
-        self.assertIn(b'payroll.js?v=160',self.get('/hr/payroll').data);self.assertIn(b'tab-payroll',self.get('/hr').data)
+        self.assertIn(b'payroll.js?v=163',self.get('/hr/payroll').data);self.assertIn(b'tab-payroll',self.get('/hr').data)
+    def test_former_employee_routes_are_admin_only(self):
+        self.setup_app()
+        create={'op':'former_save','employee_name':'Fictional Example','ended_on':None,'request_id':'16300000-0000-4000-8000-000000000099'}
+        self.assertEqual(self.post('/api/payroll/action',create).status_code,401)
+        self.login()
+        self.provider.result={'people':[]}
+        self.assertEqual(self.post('/api/payroll/action',{'op':'former_list'}).json,{'people':[]})
+        self.provider.result={'data':{'id':'fictional-payroll-subject','email':None,'employee_status':'former'}}
+        self.assertEqual(self.post('/api/payroll/action',create).status_code,200)
+        self.assertEqual(self.provider.calls[-1][1]['payload']['op'],'former_save')
+        self.provider.admin=False
+        before=len(self.provider.calls)
+        self.assertEqual(self.post('/api/payroll/action',create).status_code,403)
+        self.assertEqual(self.post('/api/payroll/action',{'op':'former_list'}).status_code,403)
+        self.assertEqual(len(self.provider.calls),before)
     def test_pdf_inline_download_print_and_failure(self):
         self.setup_app();self.login();ident='14600000-0000-4000-8000-000000000013'
         for suffix,disposition in [('', 'inline'),('&download=1','attachment')]:
