@@ -43,4 +43,25 @@ async function setup(){
 {
  const {dom,e,state,errors,upload}=await setup();await upload();e('default-width').value='8.5';e('default-height').value='11';e('default-units').value='in';e('apply-dimensions').click();assert.equal(e('image-0-width').value,'8.5');assert.equal(e('image-0-height').value,'11');state.getError=true;e('save').click();await wait();assert.ok(state.saved);assert.match(e('save-status').textContent,/was saved, but/);assert.equal(e('proof-fields').disabled,false);assert.deepEqual(errors,[]);dom.window.close();
 }
+// Add more than two in separate batches, mix measured and unmeasured, and keep the proof saveable after an oversized selection.
+{
+ const {dom,w,e,calls,state,errors,upload}=await setup();
+ assert.equal(e('upload').multiple,true);
+ await upload(2);await upload(2);
+ assert.equal(e('items').children.length,4);assert.match(e('image-status').textContent,/4 of 8/);
+ assert.equal(e('image-0-width').required,false);
+ e('image-0-width').value='24';e('save').click();
+ assert.match(e('save-status').textContent,/enter both Width and Height/);
+ assert.equal(calls.filter(x=>x.url==='/api/proofs/save').length,0);
+ e('image-0-height').value='36';e('image-2-width').value='15';e('image-2-height').value='10';
+ [...e('items').children[2].querySelectorAll('button')].find(b=>b.textContent==='Clear size').click();
+ assert.equal(e('image-2-width').value,'');assert.equal(e('image-2-height').value,'');
+ const file=new w.File([Buffer.from(fixture.image.content_base64,'base64')],'Artwork.webp',{type:'image/webp'});
+ Object.defineProperty(e('upload'),'files',{value:Array(5).fill(file),configurable:true});
+ e('upload').dispatchEvent(new w.Event('change'));assert.match(e('image-status').textContent,/4 more/);
+ e('save').click();await wait();
+ assert.deepEqual(state.saved.data.items.map(i=>[i.width,i.height]),[['24','36'],['',''],['',''],['','']]);
+ assert.equal(e('items').children.length,4);assert.equal(e('saved-actions').hidden,false);
+ assert.deepEqual(errors,[]);dom.window.close();
+}
 console.log('PASS proof save regressions: real button clicks, visible field validation, dimensions before/after upload, multiple image sizes, retry after failed save, hanging upload timeout/retry, immediate local preview, confirmed save versus failed reload.');

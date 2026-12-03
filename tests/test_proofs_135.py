@@ -78,6 +78,33 @@ class ProofTests(unittest.TestCase):
         pdf=c.get('/api/proofs/'+F['row']['id']+'/pdf',base_url=ORIGIN);self.assertEqual(pdf.status_code,200)
         text=' '.join(x.extract_text() for x in PdfReader(io.BytesIO(pdf.data)).pages);self.assertIn('Width: 24 inches',text);self.assertIn('Height: 36 inches',text)
         body['data']['items'][0]['height']='';self.assertEqual(self.post(c,'/api/proofs/save',body).status_code,400);self.assertEqual(p.row['version'],2);self.assertEqual(len(mail.sent),0)
+    def test_eight_distinct_images_with_optional_dimensions(self):
+        _,_,c,mail,_=self.setup_app();self.login(c)
+        data=copy.deepcopy(F['row']['data']);data['items']=[]
+        images=[]
+        for i in range(8):
+            raw=io.BytesIO()
+            Image.new('RGB',(250+i,420),(30*i,50,100)).save(raw,format='PNG')
+            res=self.post(c,'/api/proofs/image',{'content_base64':base64.b64encode(raw.getvalue()).decode()})
+            self.assertEqual(res.status_code,200,res.data)
+            im=res.json['image'];images.append(im)
+            data['items'].append(dict(image=im['sha256'],caption='Example image '+str(i+1),width='24' if i==1 else '',height='36' if i==1 else '',quantity=1,units='in'))
+        self.assertEqual(len({x['sha256'] for x in images}),8)
+        body=dict(id=F['row']['id'],version=1,customer_id=F['row']['id'],data=data,images=images)
+        saved=self.post(c,'/api/proofs/save',body);self.assertEqual(saved.status_code,200,saved.data)
+        read=c.get('/api/proofs/'+F['row']['id'],base_url=ORIGIN)
+        self.assertEqual(read.json['data']['data']['items'],data['items'])
+        pdf=c.get('/api/proofs/'+F['row']['id']+'/pdf',base_url=ORIGIN);self.assertEqual(pdf.status_code,200)
+        pages=PdfReader(io.BytesIO(pdf.data)).pages;self.assertEqual(len(pages),4)
+        for j,page in enumerate(pages):
+            t=page.extract_text()
+            self.assertIn('Example image '+str(2*j+1),t);self.assertIn('Example image '+str(2*j+2),t)
+            self.assertEqual(t.count('Width:'),2 if j==0 else 0)
+            self.assertEqual(t.count('Height:'),2 if j==0 else 0)
+        self.assertEqual(len(mail.sent),0)
+        body['data']['items'].append(data['items'][0])
+        body['version']=2
+        self.assertEqual(self.post(c,'/api/proofs/save',body).status_code,400)
     def test_photo_upload_and_save_exceed_default_body_limit(self):
         import random
         p,a,c,mail,config=self.setup_app();self.login(c)

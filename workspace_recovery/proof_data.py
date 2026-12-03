@@ -21,12 +21,15 @@ def validate_data(data,images):
         if not isinstance(item,dict) or set(item)!={'image','width','height','units','caption','quantity'} or item['image'] not in assets:raise ValueError('INVALID_PROOF')
         row={'image':item['image'],'caption':clean(item['caption'],160,True),'units':item['units']}
         if row['units'] not in ('in','ft','cm','mm'):raise ValueError('INVALID_DIMENSIONS')
-        for k in ('width','height'):
-            try:
-                v=Decimal(str(item[k]))
-                if not v.is_finite() or not 0<v<=100000 or v.as_tuple().exponent < -3:raise ValueError()
-            except (InvalidOperation,ValueError):raise ValueError('INVALID_DIMENSIONS') from None
-            row[k]=format(v.normalize(),'f')
+        if item['width']==item['height']=='':
+            row.update(width='',height='')
+        else:
+            for k in ('width','height'):
+                try:
+                    v=Decimal(str(item[k]))
+                    if not v.is_finite() or not 0<v<=100000 or v.as_tuple().exponent < -3:raise ValueError()
+                except (InvalidOperation,ValueError):raise ValueError('INVALID_DIMENSIONS') from None
+                row[k]=format(v.normalize(),'f')
         if type(item['quantity']) is not int or not 1<=item['quantity']<=100000:raise ValueError('INVALID_QUANTITY')
         row['quantity']=item['quantity'];out['items'].append(row)
     used={x['image'] for x in out['items']}
