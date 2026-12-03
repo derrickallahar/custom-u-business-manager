@@ -129,19 +129,19 @@ BEGIN
   UPDATE custom_u_production.jobs_103 SET quote_id=q.id,source=s||jsonb_build_object('workflow_162',w),
      version=version+1,updated_at=now(),last_reason=reason WHERE id=rid RETURNING * INTO saved;
  ELSE
-  IF op='advance' AND ((phase='qc' AND act='pass') OR (phase='on_hold' AND act='resume' AND w->>'previous_phase' IN ('print','finishing','qc','ready'))) THEN
+  IF op='advance' AND ((phase='qc' AND act='pass') OR (phase='ready' AND act='handover_completed') OR (phase='on_hold' AND act='resume' AND w->>'previous_phase' IN ('print','finishing','qc','ready'))) THEN
    SELECT jsonb_build_object('id',h2.approved_id,'revision',h2.revision) INTO head
     FROM custom_u_production.artwork_heads_104 h2 JOIN custom_u_production.artwork_files_104 f ON f.id=h2.approved_id AND f.job_id=j.id AND f.status='stored'
      JOIN storage.buckets b ON b.id='custom-u-artwork-104' AND NOT b.public
      JOIN storage.objects o ON o.bucket_id=b.id AND o.name=f.object_path AND o.metadata->>'size'=f.size_bytes::text WHERE h2.job_id=j.id;
    IF head IS NULL OR head IS DISTINCT FROM w->'proof' OR j.details->'customer_approved' IS DISTINCT FROM 'true'::jsonb OR j.details->'artwork_approved' IS DISTINCT FROM 'true'::jsonb
     THEN RETURN jsonb_build_object('error','CURRENT_PROOF_NOT_APPROVED'); END IF;
-   IF phase='qc' AND j.quote_id IS NOT NULL THEN
+   IF phase IN ('qc','ready') AND j.quote_id IS NOT NULL THEN
     PERFORM 1 FROM custom_u_production.invoices_098 x WHERE x.quote_id=j.quote_id AND x.is_test FOR UPDATE;
     g:=custom_u_production.job_gate_103(j);
     IF g->'ready' IS DISTINCT FROM 'true'::jsonb AND NOT (g->>'code' IN ('FINALISED_INVOICE_REQUIRED','DEPOSIT_REQUIRED') AND w#>'{early_start,proof}' IS NOT DISTINCT FROM head)
      THEN RETURN jsonb_build_object('error',g->>'code'); END IF;
-   ELSIF phase='qc' AND s ? 'invoice_id' THEN
+   ELSIF phase IN ('qc','ready') AND s ? 'invoice_id' THEN
     SELECT * INTO inv FROM custom_u_production.invoices_098 WHERE id=(s->>'invoice_id')::uuid AND is_test AND status='issued' FOR UPDATE;
     IF inv.id IS NULL THEN RETURN jsonb_build_object('error','FINALISED_INVOICE_REQUIRED'); END IF;
     IF coalesce((custom_u_production.settlement_100(inv.id)->>'credit_cents')::bigint,0)>0 THEN RETURN jsonb_build_object('error','CREDIT_REVIEW_REQUIRED'); END IF;
