@@ -1,6 +1,6 @@
  'use strict';
 const el=id=>document.getElementById(id);
-let page=1,sequence=0,controller,user=null,dashEpoch=0,dashController,historyLoaded=false;
+let page=1,sequence=0,controller,user=null,dashEpoch=0,dashController,historyLoaded=false,authBusy=false,logoutRetry=false;
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const money=c=>'BSD '+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const can=k=>user?.me.role==='admin'||user?.me.permissions?.[k]===true;
@@ -81,9 +81,23 @@ function recentDocuments(result,kind){
 }
 el('refresh-dashboard').onclick=async()=>{el('refresh-dashboard').disabled=true;try{const result=await request('/api/session');if(user)showUser(result);}catch(e){if(user)el('dashboard-status').textContent=e.message;}finally{el('refresh-dashboard').disabled=false;}};
 el('login').onsubmit=async e=>{
- e.preventDefault();el('sign-in').disabled=true;el('login-status').textContent='Signing in…';
+ e.preventDefault();if(authBusy||logoutRetry)return;authBusy=true;el('sign-in').disabled=true;el('login-status').textContent='Signing in…';
  try{const response=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:el('email').value,password:el('password').value,mobile:!!(navigator.userAgentData?.mobile||/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)})});if(!response.ok){let info={};try{info=await response.json();}catch{}const message={OFFICE_NETWORK_REQUIRED:'Connect this approved computer to the office network, or ask an administrator for remote access permission.',ADMIN_MOBILE_ONLY:'Mobile sign-in is available to administrators only. Use an approved work computer.',APPROVED_COMPUTER_REQUIRED:'This browser needs administrator approval. Ask your administrator to sign in here and approve this work computer under HR.',DEVICE_CHECK_UNAVAILABLE:'Computer approval could not be checked. Please try again.'}[info.error];throw Error(message||(response.status===429?'Please wait a minute before trying again.':'Sign-in failed or staff access is unavailable.'));}showUser(await response.json());}
- catch(e){el('login-status').textContent=e.message;}finally{el('password').value='';el('sign-in').disabled=false;}
+ catch(e){el('login-status').textContent=e.message;}finally{authBusy=false;el('password').value='';el('sign-in').disabled=false;}
 };
-el('logout').onclick=async()=>{clearUser();try{const response=await fetch('/api/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});if(!response.ok)throw Error();el('login-status').textContent='Signed out.';}catch(e){el('login-status').textContent='Sign-out could not be confirmed. Reconnect and use Sign out again.';}};
-(async()=>{try{showUser(await request('/api/session'));}catch(e){clearUser();}})();
+async function finishSignOut(){
+ if(authBusy)return;
+ authBusy=true;logoutRetry=false;el('retry-sign-out').hidden=true;el('sign-in').disabled=true;
+ clearUser();el('login-status').textContent='Signing out…';
+ try{
+  const response=await fetch('/api/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});
+  if(!response.ok)throw Error();
+  el('login-status').textContent='Signed out.';
+ }catch{
+  logoutRetry=true;el('retry-sign-out').hidden=false;
+  el('login-status').textContent='Sign-out could not be confirmed. Retry sign-out before signing in again.';
+ }finally{authBusy=false;el('sign-in').disabled=logoutRetry;}
+}
+el('logout').onclick=finishSignOut;
+el('retry-sign-out').onclick=finishSignOut;
+(async()=>{authBusy=true;el('sign-in').disabled=true;try{showUser(await request('/api/session'));}catch(e){clearUser();}finally{authBusy=false;el('sign-in').disabled=false;}})();
