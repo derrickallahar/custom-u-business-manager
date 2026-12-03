@@ -22,7 +22,7 @@ CREATE OR REPLACE FUNCTION public.custom_u_production_workflow_162(p jsonb) RETU
 LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='5s' SET statement_timeout='15s' AS $$
 DECLARE j custom_u_production.jobs_103; saved custom_u_production.jobs_103; q custom_u_production.quotes_097;
  inv custom_u_production.invoices_098; c custom_u_production.crm_records_093;
- op text:=p->>'op'; source_kind text:=p->>'kind'; act text:=p->>'action'; rid uuid; sid uuid; phase text; next_phase text; next_status text;
+ op text:=p->>'op'; source_kind text:=p->>'kind'; act text:=p->>'action'; rid uuid; sid uuid; phase text; next_phase text; next_status text; proof_scope text;
  reason text:=btrim(coalesce(p->>'reason','')); cust text; s jsonb; w jsonb; d jsonb; g jsonb; h jsonb; head jsonb;
  n bigint; records jsonb; pg integer; term text; admin boolean;
 BEGIN
@@ -75,6 +75,7 @@ BEGIN
   IF p->'confirm' IS DISTINCT FROM 'true'::jsonb OR length(reason) NOT BETWEEN 3 AND 500 OR reason ~ '[[:cntrl:]]' THEN RETURN jsonb_build_object('error','REASON_REQUIRED'); END IF;
   IF j.status IN ('completed','cancelled') AND op<>'attach' THEN RETURN jsonb_build_object('error','JOB_LOCKED'); END IF;
   s:=j.source; w:=s->'workflow_162'; phase:=w->>'phase'; next_phase:=phase;
+  proof_scope:=CASE WHEN w->'internal'='true'::jsonb THEN 'internal' ELSE 'customer' END;
   IF op='attach' AND (source_kind NOT IN ('quote','invoice') OR j.quote_id IS NOT NULL OR s ? 'invoice_id') THEN RETURN jsonb_build_object('error','ALREADY_LINKED'); END IF;
  ELSE RETURN jsonb_build_object('error','INVALID_OPERATION');
  END IF;
@@ -134,13 +135,13 @@ BEGIN
     FROM custom_u_production.artwork_heads_104 h2 JOIN custom_u_production.artwork_files_104 f ON f.id=h2.approved_id AND f.job_id=j.id AND f.status='stored'
      JOIN storage.buckets b ON b.id='custom-u-artwork-104' AND NOT b.public
      JOIN storage.objects o ON o.bucket_id=b.id AND o.name=f.object_path AND o.metadata->>'size'=f.size_bytes::text WHERE h2.job_id=j.id;
-   IF head IS NULL OR head IS DISTINCT FROM w->'proof' OR j.details->'customer_approved' IS DISTINCT FROM 'true'::jsonb OR j.details->'artwork_approved' IS DISTINCT FROM 'true'::jsonb
+   IF head IS NULL OR head IS DISTINCT FROM w->'proof' OR w->>'proof_scope' IS DISTINCT FROM proof_scope OR (proof_scope='customer' AND j.details->'customer_approved' IS DISTINCT FROM 'true'::jsonb) OR j.details->'artwork_approved' IS DISTINCT FROM 'true'::jsonb
     THEN RETURN jsonb_build_object('error','CURRENT_PROOF_NOT_APPROVED'); END IF;
    IF phase IN ('qc','ready') AND j.quote_id IS NOT NULL THEN
     PERFORM 1 FROM custom_u_production.invoices_098 x WHERE x.quote_id=j.quote_id AND x.is_test FOR UPDATE;
     g:=custom_u_production.job_gate_103(j);
-    IF g->'ready' IS DISTINCT FROM 'true'::jsonb AND NOT (g->>'code' IN ('FINALISED_INVOICE_REQUIRED','DEPOSIT_REQUIRED') AND w#>'{early_start,proof}' IS NOT DISTINCT FROM head)
-     THEN RETURN jsonb_build_object('error',g->>'code'); END IF;
+    -- Early start authorizes printing only, never release or handover.
+    IF g->'ready' IS DISTINCT FROM 'true'::jsonb THEN RETURN jsonb_build_object('error',g->>'code'); END IF;
    ELSIF phase IN ('qc','ready') AND s ? 'invoice_id' THEN
     SELECT * INTO inv FROM custom_u_production.invoices_098 WHERE id=(s->>'invoice_id')::uuid AND is_test AND status='issued' FOR UPDATE;
     IF inv.id IS NULL THEN RETURN jsonb_build_object('error','FINALISED_INVOICE_REQUIRED'); END IF;
@@ -165,7 +166,7 @@ BEGIN
     w:=w||jsonb_build_object('previous_phase',phase); next_phase:='on_hold';
    ELSIF phase='on_hold' AND act='revise' AND w ? 'artwork' THEN
     next_phase:=CASE WHEN w->>'artwork'='customer' THEN 'check_artwork' ELSE 'design' END;
-    w:=w-ARRAY['proof','early_start','previous_phase','handover'];
+    w:=w-ARRAY['proof','proof_scope','proof_signoff','early_start','previous_phase','handover'];
    ELSIF phase='on_hold' AND act='resume' THEN
     next_phase:=CASE WHEN w->>'previous_phase'='ready' THEN 'qc' ELSE w->>'previous_phase' END;
    ELSIF phase='planning' AND act='intake' THEN
@@ -176,18 +177,21 @@ BEGIN
    ELSIF phase IN ('check_artwork','design') AND act='proof' THEN next_phase:='proof';
    ELSIF phase IN ('proof','release') AND act='revise' THEN
     next_phase:=CASE WHEN w->>'artwork'='customer' THEN 'check_artwork' ELSE 'design' END;
-    w:=w-ARRAY['proof','early_start'];
+    w:=w-ARRAY['proof','proof_scope','proof_signoff','early_start'];
    ELSIF (phase='proof' AND act='approved') OR (phase='release' AND act='start') THEN
     SELECT jsonb_build_object('id',h2.approved_id,'revision',h2.revision) INTO head
     FROM custom_u_production.artwork_heads_104 h2 JOIN custom_u_production.artwork_files_104 f ON f.id=h2.approved_id AND f.job_id=j.id AND f.status='stored'
     JOIN storage.buckets b ON b.id='custom-u-artwork-104' AND NOT b.public
     JOIN storage.objects o ON o.bucket_id=b.id AND o.name=f.object_path AND o.metadata->>'size'=f.size_bytes::text
     WHERE h2.job_id=j.id;
-    IF head IS NULL OR j.details->'customer_approved' IS DISTINCT FROM 'true'::jsonb OR j.details->'artwork_approved' IS DISTINCT FROM 'true'::jsonb
+    IF head IS NULL OR (proof_scope='customer' AND j.details->'customer_approved' IS DISTINCT FROM 'true'::jsonb) OR j.details->'artwork_approved' IS DISTINCT FROM 'true'::jsonb
       THEN RETURN jsonb_build_object('error','CURRENT_PROOF_NOT_APPROVED'); END IF;
-    IF act='approved' THEN next_phase:='release'; w:=w||jsonb_build_object('proof',head);
+    IF act='approved' THEN
+     IF proof_scope='internal' AND NOT custom_u_production.can_102('artwork.approve') THEN RETURN jsonb_build_object('error','ACCESS_DENIED'); END IF;
+     next_phase:='release';
+     w:=w||jsonb_build_object('proof',head,'proof_scope',proof_scope,'proof_signoff',jsonb_build_object('actor',auth.uid(),'at',now(),'reference',reason));
     ELSE
-     IF head IS DISTINCT FROM w->'proof' THEN RETURN jsonb_build_object('error','CURRENT_PROOF_NOT_APPROVED'); END IF;
+     IF head IS DISTINCT FROM w->'proof' OR w->>'proof_scope' IS DISTINCT FROM proof_scope THEN RETURN jsonb_build_object('error','CURRENT_PROOF_NOT_APPROVED'); END IF;
      IF w->>'origin'='none' AND NOT admin AND NOT w ? 'start_approval' THEN RETURN jsonb_build_object('error','MANAGER_START_APPROVAL_REQUIRED'); END IF;
      IF j.quote_id IS NOT NULL THEN
       PERFORM 1 FROM custom_u_production.invoices_098 x WHERE x.quote_id=j.quote_id AND x.is_test FOR UPDATE;
