@@ -26,12 +26,15 @@ function fillSelect(target, items){
 function drawWorkflow(){
  const w=record?.source?.workflow_162;
  el('workflow-panel').hidden=!w;
+ const internal=w?.internal===true;
+ el('customer-approval-fields').hidden=internal;
+ el('artwork-help').textContent=internal?'An authorised Custom U approver must approve the exact stored artwork. No customer approval is needed for internal work.':'Approval references are notes. Use Artwork files to approve one exact version. A new upload clears file approval. Assignment does not grant access.';
  if(!w)return;
- el('workflow-stage').textContent='Current step: '+(phases[w.phase]||w.phase)+(w.start_approval?' · Start approved':'')+(w.early_start?' · Early start approved (deposit not changed)':'');
+ el('workflow-stage').textContent='Current step: '+(internal&&w.phase==='proof'?'Internal proof approval':phases[w.phase]||w.phase)+(w.start_approval?' · Start approved':'')+(w.early_start?' · Early start approved for printing only (deposit not changed)':'');
  const choices=[];
  if(can('jobs.progress')){
-  const map={planning:[['intake','Choose artwork source']],check_artwork:[['proof','File checked: request customer proof approval']],design:[['proof','Design prepared: request customer proof approval']],
-  proof:[['approved','Record approval of the saved proof'],['revise','Return for an artwork revision']],
+  const map={planning:[['intake','Choose artwork source']],check_artwork:[['proof',internal?'File checked: send for internal proof review':'File checked: request customer proof approval']],design:[['proof',internal?'Design prepared: send for internal proof review':'Design prepared: request customer proof approval']],
+  proof:[['approved',internal?'Sign off the exact artwork internally':'Record approval of the saved proof'],['revise','Return for an artwork revision']],
   release:[['start','Start print production'],['revise','Return for an artwork revision']],
   print:[['print_done','Complete printing']],finishing:[['finish_done','Complete finishing']],
   qc:[['pass','Pass final quality check'],['reprint','QC failed: reprint'],['refinish','QC failed: return to finishing']],
