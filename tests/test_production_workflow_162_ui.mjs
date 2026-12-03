@@ -31,8 +31,10 @@ e('source-kind').value='none';e('source-kind').dispatchEvent(new w.Event('change
 e('standalone-title').value='Fixture job';e('standalone-internal').checked=true;submit('standalone');
 await wait(()=>!e('workflow-panel').hidden&&!e('workflow-submit').disabled);
 assert.equal(e('move-form').hidden,true);
+assert.equal(e('customer-approval-fields').hidden,true);
 e('workflow-action').value='intake';e('workflow-action').dispatchEvent(new w.Event('change'));e('workflow-value').value='custom_u';
 e('workflow-reason').value='Design a printed sign';e('workflow-confirm').checked=true;
 submit('workflow-step');await wait(()=>e('workflow-stage').textContent.includes('Custom U design')&&!e('workflow-submit').disabled);
+assert.match(e('workflow-action').options[0].textContent,/internal proof review/i);
 assert.deepEqual(calls.filter(([p])=>p==='/api/jobs/workflow').map(([,b])=>b.op),['sources','create','advance']);
 console.log('Production screen fixture passed: standalone creation, no legacy bypass control, saved design step.');w.close();
