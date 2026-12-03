@@ -32,7 +32,7 @@ def payslip_pdf(s):
         if page:footer();c.showPage()
         page+=1
         c.setFillColor(RED);c.rect(0,768,612,24,fill=1,stroke=0)
-        text('VOID — ORIGINAL RETAINED; NOT A CURRENT PAYMENT STATEMENT' if s.get('voided') else 'PRIVATE PAYSLIP',44,776,8,True,white)
+        text('VOID — ORIGINAL RETAINED; NOT A CURRENT PAYMENT STATEMENT' if s.get('voided') else 'PRIVATE PAYSLIP — HISTORICAL PAYMENT' if s.get('historical') else 'PRIVATE PAYSLIP',44,776,8,True,white)
         if page>1:
             c.drawImage(str(ROOT/'static/brand/custom-u-logo.png'),44,720,width=100,height=35,preserveAspectRatio=True,mask='auto')
             right('PAYSLIP — CONTINUED',739,13,True);right(s['payslip_number'],720,9)
@@ -101,7 +101,7 @@ def print_html(s):
     """Authenticated fallback; identifiers/notes outside the safe snapshot never enter."""
     def e(value):return escape(str(value),quote=True)
     def rows(items):return ''.join('<tr><td>'+e(x['name'])+'</td><td>'+money(x['amount'])+'</td></tr>' for x in items)
-    status='<h2>VOID — retained for history, not a current payment statement</h2>' if s.get('voided') else ''
+    status='<h2>VOID — retained for history, not a current payment statement</h2>' if s.get('voided') else '<h2>Historical payment</h2>' if s.get('historical') else ''
     attendance=s.get('attendance') or {}
     worked=('<br>Hours worked '+e(attendance['hours_worked'])) if attendance.get('hours_worked') is not None else ''
     lieu=('<br>Time in lieu credited '+e(s['lieu_hours'])+' hours<br>Hours worked + time in lieu '+e(s['worked_plus_lieu'])+' hours') if s.get('lieu_hours') else ''

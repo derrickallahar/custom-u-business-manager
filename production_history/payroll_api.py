@@ -5,7 +5,7 @@ from json import dumps
 from flask import request,jsonify,abort
 from workspace_codec import parse,encrypt,passphrase_bytes,MAX_BYTES
 
-OPS={'home','run','statement','preview','access_save','opening_save','save','approve','reopen','pay','void','discard','pay_profile','pay_profile_save','salary_save','salary_archive','review_save','prefill','nib_category_save'}
+OPS={'home','run','statement','preview','access_save','opening_save','save','approve','reopen','pay','pay_history','void','discard','pay_profile','pay_profile_save','salary_save','salary_archive','review_save','prefill','nib_category_save'}
 
 def install(app,provider,session,enabled,root,failure):
     def call(p):

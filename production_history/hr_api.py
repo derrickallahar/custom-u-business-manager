@@ -35,9 +35,8 @@ def install(app,provider,session,enabled,root,failure):
         value=device_access.digest()
         result['current_device_id']=next((r['id'] for r in result['records'] if r['kind']=='device' and r['data']['digest']==value),None)
         result['mobile']=device_access.mobile()
-        response=jsonify(result)
-        if result['admin'] and not result['mobile']:device_access.ensure_cookie(response)
-        return response
+        if result['admin']:result['approval_browser_prepared']=bool(value)
+        return jsonify(result)
     @app.get('/api/hr/clock')
     def hr_clock():
         # Own attendance only; the shared sidebar never downloads other HR records.
@@ -103,6 +102,16 @@ def install(app,provider,session,enabled,root,failure):
         if kind and (kick:=app.extensions.get('admin_alert_kick')):
             kick(kind,(result.get('data') or {}).get('id'))
         return jsonify(result)
+    @app.post('/api/hr/device/prepare')
+    def hr_device_prepare():
+        _,me=session()
+        if me.get('role')!='admin':raise failure('ACCESS_DENIED',403)
+        if request.get_json()!={}:raise failure('INVALID_REQUEST',400)
+        if device_access.mobile():raise failure('DESKTOP_REQUIRED',403)
+        # Read-only HR requests never create or replace a browser ID.
+        response=jsonify(prepared=True)
+        device_access.retain_cookie(response,provision=True)
+        return response
     @app.post('/api/hr/device')
     def hr_device():
         request.max_content_length=4096;p=request.get_json();_,me=session()

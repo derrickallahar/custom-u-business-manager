@@ -1,10 +1,10 @@
  'use strict';
 const el=id=>document.getElementById(id);
-let page=1,sequence=0,controller,user=null,dashEpoch=0,dashController,historyLoaded=false;
+let page=1,sequence=0,controller,user=null,dashEpoch=0,dashController,historyLoaded=false,authEpoch=0,signOutPending=false;
 const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const money=c=>'BSD '+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const can=k=>user?.me.role==='admin'||user?.me.permissions?.[k]===true;
-async function request(url,signal){const r=await fetch(url,{credentials:'same-origin',cache:'no-store',signal});if(!r.ok){if(r.status===401||r.status===403)clearUser();throw Error(r.status===401||r.status===403?'Access denied. Sign in with your staff account.':'Information unavailable. Please try again.');}return r.json();}
+async function request(url,signal){const ticket=authEpoch;const r=await fetch(url,{credentials:'same-origin',cache:'no-store',signal});if(!r.ok){if(ticket===authEpoch&&(r.status===401||r.status===403))clearUser();throw Error(r.status===401||r.status===403?'Access denied. Sign in with your staff account.':'Information unavailable. Please try again.');}return r.json();}
 async function load(){
  if(!user||user.me.role!=='admin'||!user.archive_configured)return;historyLoaded=true;
  const ticket=++sequence;if(controller)controller.abort();controller=new AbortController();
@@ -79,11 +79,17 @@ function recentDocuments(result,kind){
  // Keep the order stable even when requests complete in a different order.
  section.dataset.kind=kind;el('recent').append(section);for(const n of [...el('recent').children].sort((a,b)=>a.dataset.kind==='quotes'?-1:b.dataset.kind==='quotes'?1:0))el('recent').append(n);
 }
-el('refresh-dashboard').onclick=async()=>{el('refresh-dashboard').disabled=true;try{const result=await request('/api/session');if(user)showUser(result);}catch(e){if(user)el('dashboard-status').textContent=e.message;}finally{el('refresh-dashboard').disabled=false;}};
+el('refresh-dashboard').onclick=async()=>{const ticket=authEpoch;el('refresh-dashboard').disabled=true;try{const result=await request('/api/session');if(ticket===authEpoch&&user)showUser(result);}catch(e){if(ticket===authEpoch&&user)el('dashboard-status').textContent=e.message;}finally{el('refresh-dashboard').disabled=false;}};
 el('login').onsubmit=async e=>{
- e.preventDefault();el('sign-in').disabled=true;el('login-status').textContent='Signing in…';
- try{const response=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:el('email').value,password:el('password').value,mobile:!!(navigator.userAgentData?.mobile||/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)})});if(!response.ok){let info={};try{info=await response.json();}catch{}const message={OFFICE_NETWORK_REQUIRED:'Connect this approved computer to the office network, or ask an administrator for remote access permission.',ADMIN_MOBILE_ONLY:'Mobile sign-in is available to administrators only. Use an approved work computer.',APPROVED_COMPUTER_REQUIRED:'This browser needs administrator approval. Ask your administrator to sign in here and approve this work computer under HR.',DEVICE_CHECK_UNAVAILABLE:'Computer approval could not be checked. Please try again.'}[info.error];throw Error(message||(response.status===429?'Please wait a minute before trying again.':'Sign-in failed or staff access is unavailable.'));}showUser(await response.json());}
- catch(e){el('login-status').textContent=e.message;}finally{el('password').value='';el('sign-in').disabled=false;}
+ e.preventDefault();if(signOutPending||el('sign-in').disabled)return;const ticket=++authEpoch;el('sign-in').disabled=true;el('login-status').textContent='Signing in…';
+ try{const response=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:el('email').value,password:el('password').value,mobile:!!(navigator.userAgentData?.mobile||/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)})});if(!response.ok){let info={};try{info=await response.json();}catch{}const message={OFFICE_NETWORK_REQUIRED:'Connect this approved computer to the office network, or ask an administrator for remote access permission.',ADMIN_MOBILE_ONLY:'Mobile sign-in is available to administrators only. Use an approved work computer.',BROWSER_APPROVAL_COOKIE_MISSING:'This browser profile no longer has its approval. Use the same regular browser profile that was approved. If it was cleared, ask the administrator to approve this profile again.',BROWSER_SESSION_CHANGED:'This sign-in no longer matches the approved browser. Sign in again from the approved profile.',APPROVED_COMPUTER_REQUIRED:'This browser needs administrator approval. Ask your administrator to sign in here and approve this work computer under HR.',DEVICE_CHECK_UNAVAILABLE:'Computer approval could not be checked right now. Your existing approval has not been removed. Try signing in again in a moment.'}[info.error];throw Error(message||(response.status===429?'Please wait a minute before trying again.':'Sign-in failed or staff access is unavailable.'));}const signed=await response.json();if(ticket===authEpoch)showUser(signed);}
+ catch(e){if(ticket===authEpoch)el('login-status').textContent=e.message;}finally{if(ticket===authEpoch){el('password').value='';el('sign-in').disabled=false;}}
 };
-el('logout').onclick=async()=>{clearUser();try{const response=await fetch('/api/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});if(!response.ok)throw Error();el('login-status').textContent='Signed out.';}catch(e){el('login-status').textContent='Sign-out could not be confirmed. Reconnect and use Sign out again.';}};
-(async()=>{try{showUser(await request('/api/session'));}catch(e){clearUser();}})();
+el('logout').onclick=async()=>{
+ if(signOutPending)return;
+ const ticket=++authEpoch;signOutPending=true;clearUser();el('sign-in').disabled=true;el('login-status').textContent='Signing out…';
+ try{const response=await fetch('/api/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});if(!response.ok)throw Error();if(ticket===authEpoch)el('login-status').textContent='Signed out.';}
+ catch(e){if(ticket===authEpoch)el('login-status').textContent='Sign-out could not be confirmed. Your browser approval has not changed.';}
+ finally{signOutPending=false;if(ticket===authEpoch)el('sign-in').disabled=false;}
+};
+(async()=>{const ticket=authEpoch;try{const s=await request('/api/session');if(ticket===authEpoch)showUser(s);}catch(e){if(ticket===authEpoch)clearUser();}})();

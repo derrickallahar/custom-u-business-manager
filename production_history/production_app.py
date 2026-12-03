@@ -245,6 +245,9 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
             sessions[key]={'token':token,'expires':time.time()+ttl,'device_digest':device_digest(),'user_id':me.get('user_id')}
         r=jsonify(me=me,archive_configured=bool(digest),crm_enabled=bool(crm_enabled),onboarding_enabled=bool(crm_enabled and os.getenv('CUSTOMU_ONBOARDING_ENABLED','1')=='1'),payroll_enabled=bool(crm_enabled and os.getenv('CUSTOMU_PAYROLL_ENABLED','1')=='1'))
         r.set_cookie(COOKIE,sid,secure=True,httponly=True,samesite='Strict',max_age=ttl,path='/')
+        if enforce_devices:
+            from device_access import retain_cookie,mobile
+            if not mobile(data.get('mobile',False)):retain_cookie(r,provision=me.get('role')=='admin')
         return r
     @app.post('/api/logout')
     def logout():

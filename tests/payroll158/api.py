@@ -40,7 +40,7 @@ class PayrollAPI(unittest.TestCase):
         self.assertEqual(self.post('/api/payroll/action',{'op':'home','device_digest':'fake'}).status_code,400)
         response=self.post('/api/payroll/action',{'op':'home'});self.assertEqual(response.status_code,200);self.assertEqual(response.headers['Cache-Control'],'no-store')
         self.assertIn('device_digest',self.provider.calls[-1][1]['payload']);self.assertTrue(self.provider.calls[-1][0].endswith('custom_u_payroll_158'))
-        self.assertIn(b'payroll.js?v=158',self.get('/hr/payroll').data);self.assertIn(b'tab-payroll',self.get('/hr').data)
+        self.assertIn(b'payroll.js?v=160',self.get('/hr/payroll').data);self.assertIn(b'tab-payroll',self.get('/hr').data)
     def test_pdf_inline_download_print_and_failure(self):
         self.setup_app();self.login();ident='14600000-0000-4000-8000-000000000013'
         for suffix,disposition in [('', 'inline'),('&download=1','attachment')]:
@@ -54,7 +54,8 @@ class PayrollAPI(unittest.TestCase):
         self.setup_app();self.login();self.provider.result={'sensitive':'must not leak'};self.provider.revoked=True
         r=self.post('/api/payroll/action',{'op':'home'});self.assertEqual(r.status_code,403);self.assertNotIn(b'must not leak',r.data)
         self.setup_app(enforce=True);self.login();self.provider.admin=False
-        r=self.post('/api/payroll/action',{'op':'home'});self.assertEqual(r.status_code,403);self.assertEqual(r.json['error'],'APPROVED_COMPUTER_REQUIRED')
+        self.client.delete_cookie('__Host-customu_device_115',domain='payroll.example.invalid')
+        r=self.post('/api/payroll/action',{'op':'home'});self.assertEqual(r.status_code,403);self.assertEqual(r.json['error'],'BROWSER_APPROVAL_COOKIE_MISSING')
         self.client.set_cookie('__Host-customu_device_115','x'*64,domain='payroll.example.invalid');self.provider.device=True;self.login()
         self.assertEqual(self.post('/api/payroll/action',{'op':'home'}).status_code,200)
         self.provider.device=False;self.assertEqual(self.post('/api/payroll/action',{'op':'home'}).status_code,403)
