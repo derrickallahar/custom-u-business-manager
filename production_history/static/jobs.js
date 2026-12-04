@@ -3,13 +3,99 @@ const creationPage=location.pathname==='/jobs/new';
 const el=id=>document.getElementById(id),stages={planning:'Planning / approvals',in_production:'In production',ready:'Ready for collection / installation',completed:'Completed',on_hold:'On hold',cancelled:'Cancelled'};
 const messages={ARTWORK_STORAGE_PRIVATE_REQUIRED:'Artwork storage must be private. Ask your administrator to check the bucket.',ARTWORK_VERSION_APPROVAL_REQUIRED:'Open Artwork files and approve a saved version before progressing.',ACCESS_DENIED:'Access to this action is not enabled.',VERSION_CONFLICT:'This job changed in another session. Your unsaved entries are still here. Copy them before using Reload saved job.',JOB_LOCKED:'This job is closed. An administrator can reopen it with a reason.',INVALID_TRANSITION:'That stage change is not available. Reload the saved job.',INVALID_JOB_DETAILS:'Check the due date and approval references. Each checked approval needs a reference of at least 3 characters.',FINALISED_QUOTE_REQUIRED:'Choose a finalised quote.',CUSTOMER_APPROVAL_REQUIRED:'Record customer approval and its reference, then save the job.',ARTWORK_APPROVAL_REQUIRED:'Record final artwork/specification approval and its reference, then save the job.',FINALISED_INVOICE_REQUIRED:'The required deposit needs a finalised invoice for this quote in the same TEST or LIVE mode.',DEPOSIT_REQUIRED:'The required deposit has not been received on the matching invoice. Ask the office to check payments.',CREDIT_REVIEW_REQUIRED:'The matching invoice has a credit note. Keep the job on hold while the office reviews the changed scope; use a revised quote for replacement work.',READY:'Approval and deposit checks currently pass.',REASON_REQUIRED:'Enter a handover note or reason of at least 3 characters.',INVALID_REQUEST:'Check the entered information and try again.'};
 let me=null,busy=false,record=null,dirty=false,page=1,sourcePage=1,total=0,sourceTotal=0;
-const can=k=>me?.role==='admin'||me?.permissions?.[k]===true,canCreate=()=>can('jobs.view')&&can('jobs.create')&&can('quotes.view'),mode=()=>el('mode').value;
+const can=k=>me?.role==='admin'||me?.permissions?.[k]===true,canCreate=()=>can('jobs.view')&&can('jobs.create')&&(mode()==='test'||can('quotes.view')),mode=()=>el('mode').value;
 function status(s,error=false){el('status').textContent=s;el('status').dataset.error=String(error);if(!el('editor').hidden){el('edit-status').textContent=s;el('edit-status').dataset.error=String(error);}}
 function clear(){el('artwork-link').hidden=true;el('artwork-link').removeAttribute('href');me=null;record=null;dirty=false;el('workspace').hidden=true;el('editor').hidden=true;el('sources-card').hidden=true;for(const id of ['identity','board','source-rows','job-lines','history','job-title','job-number','source-info-detail','gate','release-info','counts','page-info','edit-status'])el(id).replaceChildren();document.querySelectorAll('#job-fields input,#job-fields textarea').forEach(x=>{x.value='';x.checked=false;});el('quotes-nav').hidden=true;el('staff-nav').hidden=true;}
 async function api(path,body){let r;try{r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});}catch{throw Error('Connection failed. Save is not confirmed. Reload the saved job before retrying.');}if(r.status===401||r.status===403){clear();throw Error('Access denied. Return to Workspace to sign in or ask your administrator to check access.');}let d;try{d=await r.json();}catch{throw Error('The server returned an unreadable response. Save is not confirmed; reload before retrying.');}if(!r.ok)throw Error(messages[d.error]||('Request failed: '+(d.error||r.status)));return d;}
 let pickup=null,pickupAvailable=false,pickupPreviewOnly=true;
 const pickupMessages={PICKUP_TEST_ONLY:'Pickup reminders are in preview. Use a TEST job.',PICKUP_REVIEW_REQUIRED:'Confirm customer pickup and verify the email before saving.',PICKUP_LOCKED:'Pickup settings are locked after the job is ready or cancelled.',PICKUP_NOT_READY:'A saved ready pickup is required.'};
 Object.assign(messages,pickupMessages);
+const workflowApi=body=>api('/api/jobs/workflow',body);
+const phases={planning:'Planning',check_artwork:'Check customer artwork',design:'Custom U design',proof:'Customer proof approval',release:'Ready to start production',print:'Print production',finishing:'Finishing',qc:'Final quality check',ready:'Ready for handover',completed:'Completed',on_hold:'On hold',cancelled:'Cancelled'};
+Object.assign(messages,{
+ WORKFLOW_TEST_ONLY:'This workflow is only available on new TEST jobs.',CURRENT_PROOF_NOT_APPROVED:'Record customer approval, then approve the exact saved artwork file and reload this job.',
+ MANAGER_START_APPROVAL_REQUIRED:'An administrator must approve starting this job without paperwork.', DOCUMENT_ALREADY_LINKED:'That document already belongs to a job in this mode.',
+ CUSTOMER_MISMATCH:'The customer on the document must match this job.', CUSTOMER_REQUIRED:'Choose a customer or mark this as internal work.',
+ TITLE_REQUIRED:'Enter a job title of at least 3 characters.', MARK_PICKUP_COLLECTED:'Mark the pickup collected before completing this job.',
+ REMOVE_PICKUP_BEFORE_READY:'Remove the pickup reminder before choosing delivery, installation, or internal handover.',
+ ALREADY_LINKED:'This job already has a linked document.', NO_DEPOSIT_EXCEPTION_APPLICABLE:'An early-start exception only applies when the deposit check is the current blocker.'
+});
+function fillSelect(target, items){
+ target.replaceChildren(...items.map(([value,label])=>{const o=node('option',label);o.value=value;return o;}));
+}
+function drawWorkflow(){
+ const w=record?.source?.workflow_162;
+ el('workflow-panel').hidden=!w;
+ const internal=w?.internal===true;
+ el('customer-approval-fields').hidden=internal;
+ el('artwork-help').textContent=internal?'An authorised Custom U approver must approve the exact stored artwork. No customer approval is needed for internal work.':'Approval references are notes. Use Artwork files to approve one exact version. A new upload clears file approval. Assignment does not grant access.';
+ if(!w)return;
+ el('workflow-stage').textContent='Current step: '+(internal&&w.phase==='proof'?'Internal proof approval':phases[w.phase]||w.phase)+(w.start_approval?' · Start approved':'')+(w.early_start?' · Early start approved for printing only (deposit not changed)':'');
+ const choices=[];
+ if(can('jobs.progress')){
+  const map={planning:[['intake','Choose artwork source']],check_artwork:[['proof',internal?'File checked: send for internal proof review':'File checked: request customer proof approval']],design:[['proof',internal?'Design prepared: send for internal proof review':'Design prepared: request customer proof approval']],
+  proof:[['approved',internal?'Sign off the exact artwork internally':'Record approval of the saved proof'],['revise','Return for an artwork revision']],
+  release:[['start','Start print production'],['revise','Return for an artwork revision']],
+  print:[['print_done','Complete printing']],finishing:[['finish_done','Complete finishing']],
+  qc:[['pass','Pass final quality check'],['reprint','QC failed: reprint'],['refinish','QC failed: return to finishing']],
+  ready:[['handover_completed','Record actual handover and complete']],on_hold:[['resume','Resume work'],...(w.artwork?[['revise','Return for an artwork revision']]:[])]};
+  choices.push(...(map[w.phase]||[]));
+  if(w.phase==='release'&&me?.role==='admin'){
+   if(w.origin==='none'&&!w.start_approval)choices.push(['approve_start','Approve starting a job created without paperwork']);
+   if(record.quote_id)choices.push(['approve_early','Authorise early start before deposit']);
+  }
+  if(!['on_hold','completed','cancelled'].includes(w.phase))choices.push(['hold','Put job on hold']);
+  if(can('jobs.edit')&&!['completed','cancelled'].includes(w.phase))choices.push(['cancel','Cancel job']);
+ }
+ fillSelect(el('workflow-action'),choices);el('workflow-step').hidden=!choices.length;
+ el('workflow-reason').value='';el('workflow-confirm').checked=false;
+ el('workflow-attach').hidden=!!(record.quote_id||record.source.invoice_id)||!can('jobs.edit')||!(can('quotes.view')||can('invoices.view'));
+ const kinds=[];if(can('quotes.view'))kinds.push(['quote','Quote']);if(can('invoices.view'))kinds.push(['invoice','Invoice']);
+ fillSelect(el('attach-kind'),kinds); fillSelect(el('attach-document'),[]); el('workflow-attach').open=false;el('attach-query').value='';el('attach-reason').value='';
+ workflowValue();
+}
+function workflowValue(){
+ const w=record?.source?.workflow_162;
+ const opts={intake:[['customer','Customer supplied the artwork'],['custom_u','Custom U will create the artwork']],
+ print_done:[['required','Finishing required'],['not_required','Finishing not required']],
+ pass:w?.internal?[['internal','Internal handover']]:[['pickup','Customer pickup'],['delivery','Delivery'],['installation','Installation']]};
+ const items=opts[el('workflow-action').value]||[];
+ fillSelect(el('workflow-value'),items.length?[['','Select one'],...items]:[]);el('workflow-value-label').hidden=!items.length;el('workflow-value').required=!!items.length;
+}
+el('workflow-action').onchange=workflowValue;
+el('workflow-step').onsubmit=e=>{
+ e.preventDefault();if(!record?.source?.workflow_162||busy||dirty||!e.target.reportValidity())return;
+ const act=el('workflow-action').value;
+ if(['cancel','approve_early'].includes(act)&&!window.confirm(act==='cancel'?'Cancel this TEST job?':'Approve early start without changing the deposit?'))return;
+ run(async()=>{const r=await workflowApi({op:act.startsWith('approve_')?act:'advance',action:act,id:record.id,version:record.version,
+   value:el('workflow-value').value,reason:el('workflow-reason').value,confirm:el('workflow-confirm').checked});
+  await open(r.data.id);await list();status('Workflow saved: '+phases[record.source.workflow_162.phase]+'.');});
+};
+el('attach-kind').onchange=()=>fillSelect(el('attach-document'),[]);
+el('attach-find').onclick=()=>run(async()=>{
+ const r=await workflowApi({op:'sources',kind:el('attach-kind').value,q:el('attach-query').value,is_test:true});
+ fillSelect(el('attach-document'),[['','Choose a document'],...r.data.filter(x=>!x.job_id).map(x=>[x.id,[x.number,x.customer,x.title].filter(Boolean).join(' · ')])]);
+ status(r.total>r.data.length?'Showing the first matches. Narrow your search if needed.':'Matching TEST documents loaded.');
+});
+el('workflow-attach-form').onsubmit=e=>{
+ e.preventDefault();if(!record||dirty||busy||!e.target.reportValidity()||!window.confirm('Attach this document to the existing TEST job?'))return;
+ run(async()=>{const r=await workflowApi({op:'attach',id:record.id,version:record.version,kind:el('attach-kind').value,source_id:el('attach-document').value,reason:el('attach-reason').value,confirm:true});
+ await open(r.data.id);await list();status('Document attached. Job number and history retained.');});
+};
+el('source-kind').onchange=()=>run(async()=>{sourcePage=1;await sources();});
+el('standalone-find').onclick=()=>run(async()=>{
+ const r=await workflowApi({op:'sources',kind:'customer',q:el('standalone-query').value,is_test:true});
+ fillSelect(el('standalone-customer'),[['','Choose customer'],...r.data.map(x=>[x.id,x.title])]);
+ status(r.total>r.data.length?'Showing first matches; narrow the customer search if needed.':'Customer matches loaded.');
+});
+el('standalone').onsubmit=e=>{
+ e.preventDefault();if(busy||mode()!=='test'||!e.target.reportValidity())return;
+ const internal=el('standalone-internal').checked;
+ run(async()=>{const r=await workflowApi({op:'create',id:crypto.randomUUID(),kind:'none',is_test:true,confirm:true,title:el('standalone-title').value,internal,
+ customer_id:internal?null:el('standalone-customer').value});
+ el('standalone').reset();await open(r.data.id);await list();status('Standalone TEST job created.');});
+};
+
 function pickupControls(){
  if(!record||!pickupAvailable){el('pickup-panel').hidden=true;return;}
  el('pickup-panel').hidden=false;
@@ -46,16 +132,41 @@ async function changePickup(body){
 el('pickup-form').onsubmit=e=>{e.preventDefault();if(!busy&&e.target.reportValidity())run(()=>changePickup({op:'configure',recipient:el('pickup-recipient').value,note:el('pickup-note').value,confirm:el('pickup-confirm').checked}));};
 el('pickup-remove').onclick=()=>run(()=>changePickup({op:'remove'}));
 el('pickup-collect').onclick=()=>{if(window.confirm('Mark this order collected and stop pending pickup reminders?'))run(()=>changePickup({op:'collect'}));};
-function controls(){el('workspace').querySelectorAll('button,input,select,textarea').forEach(x=>x.disabled=busy);el('prev').disabled=busy||page===1;el('next').disabled=busy||page*50>=total;el('source-prev').disabled=busy||sourcePage===1;el('source-next').disabled=busy||sourcePage*25>=sourceTotal;el('new-job').hidden=!canCreate();const locked=['completed','cancelled'].includes(record?.status);el('job-fields').disabled=busy||!can('jobs.edit')||locked;el('save-job').hidden=!can('jobs.edit')||locked;el('move-job').disabled=busy||dirty||!el('next-stage').options.length;el('move-form').hidden=!el('next-stage').options.length;pickupControls();}
+function controls(){el('workspace').querySelectorAll('button,input,select,textarea').forEach(x=>x.disabled=busy);el('prev').disabled=busy||page===1;el('next').disabled=busy||page*50>=total;el('source-prev').disabled=busy||sourcePage===1;el('source-next').disabled=busy||sourcePage*25>=sourceTotal;el('new-job').hidden=!canCreate();const locked=['completed','cancelled'].includes(record?.status);el('job-fields').disabled=busy||!can('jobs.edit')||locked;el('save-job').hidden=!can('jobs.edit')||locked;el('move-job').disabled=busy||dirty||!el('next-stage').options.length;el('move-form').hidden=!el('next-stage').options.length;pickupControls();if(!el('workflow-panel').hidden){el('workflow-submit').disabled=busy||dirty;el('workflow-attach-form').querySelector('button[type=submit]').disabled=busy||dirty;}}
 async function run(fn){if(busy)return;busy=true;controls();try{await fn();}catch(e){status(e.message,true);}finally{busy=false;controls();}}
 function leave(){return !dirty||window.confirm('Discard unsaved job details?');}
 function node(tag,text,className){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(className)x.className=className;return x;}
 function late(d){const x=new Date(),today=[x.getFullYear(),String(x.getMonth()+1).padStart(2,'0'),String(x.getDate()).padStart(2,'0')].join('-');return d&&d<today;}
 async function list(){const r=await api('/api/jobs?'+new URLSearchParams({mode:mode(),q:el('search').value,status:el('stage').value,page}));total=r.total;el('board').replaceChildren();el('counts').textContent=Object.entries(stages).map(([k,v])=>v+': '+(r.counts[k]||0)).join(' · ');el('page-info').textContent=`${total} ${mode().toUpperCase()} jobs · Page ${page} of ${Math.max(1,Math.ceil(total/50))}`;
- for(const [key,label] of Object.entries(stages)){if(el('stage').value&&el('stage').value!==key)continue;const col=node('section',undefined,'column');col.append(node('h3',label));const jobs=r.data.filter(j=>j.status===key);if(!jobs.length)col.append(node('p','No jobs on this page.','muted'));for(const j of jobs){const card=node('article',undefined,'job'+(j.details.priority==='urgent'?' urgent':''));card.append(node('span',(j.is_test?'TEST · ':'LIVE · ')+j.number,'tag'),node('p',j.source.customer_name),node('strong',j.source.title),node('p',(j.details.assigned_to||'Unassigned')+' · '+j.details.priority));const due=j.details.due_date;card.append(node('p',due?'Due '+due+(late(due)&&!['completed','cancelled'].includes(j.status)?' · Overdue':''):'No due date',late(due)&&!['completed','cancelled'].includes(j.status)?'overdue':'muted'));if(!j.gate.ready&&!['completed','cancelled'].includes(j.status))card.append(node('p',messages[j.gate.code]||j.gate.code,'muted'));const b=node('button','Open job');b.type='button';b.dataset.openPage='/jobs?id='+encodeURIComponent(j.id)+'&mode='+(j.is_test?'test':'live');b.onclick=()=>run(async()=>{if(leave())await open(j.id);});card.append(b);col.append(card);}el('board').append(col);}}
-async function sources(){const r=await api('/api/jobs/sources?'+new URLSearchParams({mode:mode(),q:el('source-query').value,page:sourcePage}));sourceTotal=r.total;el('sources-card').hidden=false;el('create-mode').textContent='Creating in '+mode().toUpperCase()+' mode';el('source-rows').replaceChildren();for(const q of r.data){const tr=node('tr');tr.append(node('td',q.number),node('td',q.customer+' — '+q.title));const td=node('td'),b=node('button',q.job_id?'Open existing job':'Create '+mode().toUpperCase()+' job');b.type='button';if(q.job_id)b.dataset.openPage='/jobs?id='+encodeURIComponent(q.job_id)+'&mode='+mode();b.onclick=()=>run(async()=>{if(!leave())return;if(q.job_id){await open(q.job_id);return;}if(!window.confirm('Create a '+mode().toUpperCase()+' planning job from '+q.number+' for '+q.customer+'?'))return;const d=await api('/api/jobs/save',{op:'create',id:crypto.randomUUID(),quote_id:q.id,is_test:mode()==='test',confirm:true});await open(d.data.id);await list();status(d.existing?'Opened the existing job.':'Planning job created and reloaded. Record approvals and scheduling details.');});td.append(b);tr.append(td);el('source-rows').append(tr);}el('source-info').textContent=`${r.total} finalised quotes · Page ${sourcePage} of ${Math.max(1,Math.ceil(r.total/25))}`;}
-function options(){const s=record.status,targets=[];if(['completed','cancelled'].includes(s)){if(me.role==='admin')targets.push(['planning','Reopen to planning']);}else{if(can('jobs.progress')){if(s==='planning')targets.push(['in_production','Start production']);if(s==='in_production')targets.push(['ready','Mark ready for collection / installation']);if(s==='ready')targets.push(['completed','Mark completed']);if(s==='on_hold')targets.push(['planning','Return to planning']);else targets.push(['on_hold','Put on hold']);}if(can('jobs.edit'))targets.push(['cancelled','Cancel job']);}el('next-stage').replaceChildren();for(const [v,t] of targets){const o=node('option',t);o.value=v;el('next-stage').append(o);}}
-async function open(id){const r=await api('/api/jobs/'+encodeURIComponent(id));record=r.data;pickupAvailable=false;el('pickup-panel').hidden=true;el('artwork-link').href='/artwork/'+record.id;el('artwork-link').hidden=!can('artwork.view');dirty=false;el('editor').hidden=false;el('sources-card').hidden=true;el('job-number').textContent=record.number+' · '+stages[record.status];el('job-mode').textContent=record.is_test?'TEST — practice job':'LIVE — real job';el('job-title').textContent=record.source.customer_name+' — '+record.source.title;el('source-info-detail').textContent='Source '+record.source.quote_number+' · Revision '+record.source.quote_version+(record.source.contact_name?' · Contact '+record.source.contact_name:'');el('job-lines').replaceChildren();for(const l of record.source.lines){const tr=node('tr');tr.append(node('td',l.description+(l.finish?' · Finish: '+l.finish:'')+(l.placement?' · Placement: '+l.placement:'')),node('td',l.quantity),node('td',l.unit));el('job-lines').append(tr);}for(const [id,key] of [['due-date','due_date'],['assigned-to','assigned_to'],['priority','priority'],['instructions','instructions'],['customer-reference','customer_reference'],['artwork-reference','artwork_reference']])el(id).value=record.details[key];el('customer-approved').checked=record.details.customer_approved;el('artwork-approved').checked=record.details.artwork_approved;el('gate').textContent=messages[r.gate.code]||r.gate.code;el('gate').dataset.ready=String(r.gate.ready);el('release-info').textContent=record.release_check?'Last successful production check: '+new Date(record.release_check.checked_at).toLocaleString()+'. The current check above is recalculated.':'Production has not been released yet.';el('move-reason').value='';el('move-confirm').checked=false;options();el('history').replaceChildren();for(const a of r.history){const li=node('li',new Date(a.at).toLocaleString()+' · '+a.operation+' · '+(stages[a.to]||a.to)+' · version '+a.version+(a.reason?' · '+a.reason:''));li.title='Recorded by account '+a.actor_id;el('history').append(li);}await loadPickup();status('Saved job loaded.');el('editor').scrollIntoView?.({block:'start',behavior:'smooth'});}
+ for(const [key,label] of Object.entries(stages)){if(el('stage').value&&el('stage').value!==key)continue;const col=node('section',undefined,'column');col.append(node('h3',label));const jobs=r.data.filter(j=>j.status===key);if(!jobs.length)col.append(node('p','No jobs on this page.','muted'));for(const j of jobs){const card=node('article',undefined,'job'+(j.details.priority==='urgent'?' urgent':''));card.append(node('span',(j.is_test?'TEST · ':'LIVE · ')+j.number,'tag'),node('p',j.source.customer_name),node('strong',j.source.title),node('p',(j.details.assigned_to||'Unassigned')+' · '+j.details.priority));const due=j.details.due_date;card.append(node('p',due?'Due '+due+(late(due)&&!['completed','cancelled'].includes(j.status)?' · Overdue':''):'No due date',late(due)&&!['completed','cancelled'].includes(j.status)?'overdue':'muted'));if(j.source.workflow_162)card.append(node('p',phases[j.source.workflow_162.phase]||j.status,'muted'));if(!j.source.workflow_162&&!j.gate.ready&&!['completed','cancelled'].includes(j.status))card.append(node('p',messages[j.gate.code]||j.gate.code,'muted'));const b=node('button','Open job');b.type='button';b.dataset.openPage='/jobs?id='+encodeURIComponent(j.id)+'&mode='+(j.is_test?'test':'live');b.onclick=()=>run(async()=>{if(leave())await open(j.id);});card.append(b);col.append(card);}el('board').append(col);}}
+async function sources(){
+ const test=mode()==='test', sel=el('source-kind');
+ el('sources-card').hidden=false;el('source-options').hidden=!test;
+ const kinds=[...(can('quotes.view')?[['quote','Finalised quote']]:[]),...(can('invoices.view')?[['invoice','Finalised invoice']]:[]),['none','No document yet']];
+ const prefer=sel.value;fillSelect(sel,kinds);if(kinds.some(([v])=>v===prefer))sel.value=prefer;
+ const kind=test?sel.value:'quote';
+ el('source-search').hidden=kind==='none';el('document-choices').hidden=kind==='none';el('standalone').hidden=kind!=='none';
+ el('source-heading').textContent=kind==='none'?'Create a job without paperwork':'Choose a finalised '+kind;
+ el('create-mode').textContent='Creating in '+mode().toUpperCase()+' mode';el('source-rows').replaceChildren();
+ if(kind==='none'){sourceTotal=0;return;}
+ const qfilter=el('source-query').value;
+ const r=test?await workflowApi({op:'sources',kind,q:qfilter,page:sourcePage,is_test:true}):
+  await api('/api/jobs/sources?'+new URLSearchParams({mode:mode(),q:qfilter,page:sourcePage}));
+ sourceTotal=r.total;
+ for(const q of r.data){
+  const tr=node('tr');tr.append(node('td',q.number),node('td',q.customer+' · '+q.title));
+  const td=node('td'),b=node('button',q.job_id?'Open existing job':'Create '+mode().toUpperCase()+' job');b.type='button';
+  b.onclick=()=>run(async()=>{if(!leave())return;if(q.job_id){await open(q.job_id);return;}
+   if(!window.confirm('Create a '+mode().toUpperCase()+' planning job from '+q.number+' for '+q.customer+'?'))return;
+   const d=test?await workflowApi({op:'create',id:crypto.randomUUID(),kind,source_id:q.id,is_test:true,confirm:true}):
+    await api('/api/jobs/save',{op:'create',id:crypto.randomUUID(),quote_id:q.id,is_test:false,confirm:true});
+   await open(d.data.id);await list();status('Planning job created.');});
+  td.append(b);tr.append(td);el('source-rows').append(tr);
+ }
+ el('source-info').textContent=`${r.total} finalised ${kind}s · Page ${sourcePage} of ${Math.max(1,Math.ceil(r.total/25))}`;
+}
+function options(){if(record.source?.workflow_162){el('next-stage').replaceChildren();return;}const s=record.status,targets=[];if(['completed','cancelled'].includes(s)){if(me.role==='admin')targets.push(['planning','Reopen to planning']);}else{if(can('jobs.progress')){if(s==='planning')targets.push(['in_production','Start production']);if(s==='in_production')targets.push(['ready','Mark ready for collection / installation']);if(s==='ready')targets.push(['completed','Mark completed']);if(s==='on_hold')targets.push(['planning','Return to planning']);else targets.push(['on_hold','Put on hold']);}if(can('jobs.edit'))targets.push(['cancelled','Cancel job']);}el('next-stage').replaceChildren();for(const [v,t] of targets){const o=node('option',t);o.value=v;el('next-stage').append(o);}}
+async function open(id){const r=await api('/api/jobs/'+encodeURIComponent(id));record=r.data;pickupAvailable=false;el('pickup-panel').hidden=true;el('artwork-link').href='/artwork/'+record.id;el('artwork-link').hidden=!can('artwork.view');dirty=false;el('editor').hidden=false;el('sources-card').hidden=true;el('job-number').textContent=record.number+' · '+stages[record.status];el('job-mode').textContent=record.is_test?'TEST — practice job':'LIVE — real job';el('job-title').textContent=record.source.customer_name+' — '+record.source.title;el('source-info-detail').textContent=[record.source.invoice_number?'Invoice '+record.source.invoice_number:'',record.source.quote_number?'Quote '+record.source.quote_number+' · Revision '+record.source.quote_version:'',record.source.contact_name?'Contact '+record.source.contact_name:''].filter(Boolean).join(' · ')||'No quote or invoice attached';el('job-lines').replaceChildren();for(const l of (record.source.lines||[])){const tr=node('tr');tr.append(node('td',l.description+(l.finish?' · Finish: '+l.finish:'')+(l.placement?' · Placement: '+l.placement:'')),node('td',l.quantity),node('td',l.unit));el('job-lines').append(tr);}for(const [id,key] of [['due-date','due_date'],['assigned-to','assigned_to'],['priority','priority'],['instructions','instructions'],['customer-reference','customer_reference'],['artwork-reference','artwork_reference']])el(id).value=record.details[key];el('customer-approved').checked=record.details.customer_approved;el('artwork-approved').checked=record.details.artwork_approved;el('gate').textContent=messages[r.gate.code]||r.gate.code;el('gate').dataset.ready=String(r.gate.ready);el('gate').hidden=!!record.source.workflow_162;el('release-info').textContent=record.release_check?'Last successful production check: '+new Date(record.release_check.checked_at).toLocaleString()+'. The current check above is recalculated.':'Production has not been released yet.';el('move-reason').value='';el('move-confirm').checked=false;options();drawWorkflow();el('history').replaceChildren();for(const a of r.history){const li=node('li',new Date(a.at).toLocaleString()+' · '+a.operation+' · '+(stages[a.to]||a.to)+' · version '+a.version+(a.reason?' · '+a.reason:''));li.title='Recorded by account '+a.actor_id;el('history').append(li);}await loadPickup();status('Saved job loaded.');el('editor').scrollIntoView?.({block:'start',behavior:'smooth'});}
 function details(){return {due_date:el('due-date').value,assigned_to:el('assigned-to').value,priority:el('priority').value,instructions:el('instructions').value,customer_approved:el('customer-approved').checked,customer_reference:el('customer-reference').value,artwork_approved:el('artwork-approved').checked,artwork_reference:el('artwork-reference').value};}
 el('job-form').oninput=()=>{dirty=true;status('Unsaved job details. Save before changing the production stage.');controls();};
 el('job-form').onsubmit=e=>{e.preventDefault();if(!record||busy)return;const body={op:'save',id:record.id,version:record.version,details:details()};run(async()=>{const r=await api('/api/jobs/save',body);await open(r.data.id);await list();status('Saved and reloaded: job details.');});};
@@ -63,8 +174,8 @@ el('move-form').onsubmit=e=>{e.preventDefault();if(!record||busy)return;if(dirty
 el('reload-job').onclick=()=>run(async()=>{if(record&&leave())await open(record.id);});el('close-job').onclick=()=>{if(leave()){dirty=false;record=null;el('editor').hidden=true;}};
 el('filters').onsubmit=e=>{e.preventDefault();run(async()=>{page=1;await list();status('Production board refreshed.');});};
 el('mode').onchange=()=>run(async()=>{if(!leave()){el('mode').value=el('mode').value==='test'?'live':'test';return;}record=null;dirty=false;el('editor').hidden=true;el('sources-card').hidden=true;page=1;await list();status('Showing '+mode().toUpperCase()+' jobs.');});
-el('new-job').onclick=()=>run(async()=>{if(leave()){if(!creationPage){location.assign('/jobs/new?mode='+mode());return;}dirty=false;record=null;el('editor').hidden=true;sourcePage=1;await sources();}});el('close-sources').onclick=()=>el('sources-card').hidden=true;
+el('new-job').onclick=()=>run(async()=>{if(leave()){dirty=false;record=null;el('editor').hidden=true;sourcePage=1;await sources();}});el('close-sources').onclick=()=>el('sources-card').hidden=true;
 el('source-search').onsubmit=e=>{e.preventDefault();run(async()=>{sourcePage=1;await sources();});};
 for(const [id,change] of [['prev',-1],['next',1]])el(id).onclick=()=>run(async()=>{page+=change;await list();});for(const [id,change] of [['source-prev',-1],['source-next',1]])el(id).onclick=()=>run(async()=>{sourcePage+=change;await sources();});
 el('logout').onclick=()=>run(async()=>{if(!leave())return;clear();await api('/api/logout',{});status('Signed out.');});window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
-run(async()=>{const r=await api('/api/session');me=r.me;if(!can('jobs.view')){clear();throw Error('Job access is not enabled. Ask your administrator to assign it.');}el('workspace').hidden=false;el('identity').textContent=me.email;el('quotes-nav').hidden=!can('quotes.view');el('staff-nav').hidden=me.role!=='admin';if(new URLSearchParams(location.search).get('mode')==='live')el('mode').value='live';if(!creationPage)await list();else if(!canCreate())throw Error('Your account cannot create jobs. Use Back to jobs.');status('Choose a saved job or create one from a finalised quote.');const requested=new URLSearchParams(location.search).get('id');if(requested){if(!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requested))throw Error('Invalid job link.');await open(requested);return;}const q=new URLSearchParams(location.search).get('quote');if(q&&canCreate()){const r=await api('/api/quotes/'+encodeURIComponent(q));el('source-query').value=r.data.number;await sources();}else if(creationPage)await sources();});
+run(async()=>{const r=await api('/api/session');me=r.me;if(!can('jobs.view')){clear();throw Error('Job access is not enabled. Ask your administrator to assign it.');}el('workspace').hidden=false;el('identity').textContent=me.email;el('quotes-nav').hidden=!can('quotes.view');el('staff-nav').hidden=me.role!=='admin';if(new URLSearchParams(location.search).get('mode')==='live')el('mode').value='live';if(!creationPage)await list();else if(!canCreate())throw Error('Your account cannot create jobs. Use Back to jobs.');status('Choose a saved job or create a new job.');const requested=new URLSearchParams(location.search).get('id');if(requested){if(!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requested))throw Error('Invalid job link.');await open(requested);return;}const q=new URLSearchParams(location.search).get('quote');if(q&&canCreate()&&can('quotes.view')){const r=await api('/api/quotes/'+encodeURIComponent(q));el('source-query').value=r.data.number;await sources();}else if(creationPage)await sources();});
