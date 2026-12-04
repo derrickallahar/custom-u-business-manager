@@ -205,7 +205,7 @@ BEGIN
  nm:=trim(coalesce(p->>'name',''));
  IF length(nm)<1 OR length(nm)>160 OR nm ~ '[[:cntrl:]/\\]' THEN RETURN jsonb_build_object('error','INVALID_ATTACHMENT'); END IF;
  IF op='add_file' THEN
-  IF p-ARRAY['op','id','attachment_id','name','content']<>'{}'::jsonb OR nm !~* '\.(pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp)$' THEN RETURN jsonb_build_object('error','INVALID_ATTACHMENT'); END IF;
+  IF p-ARRAY['op','id','attachment_id','name','content']<>'{}'::jsonb OR nm !~* '\.(pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp|gif|tiff?|mp4|mov|mp3|wav)$' THEN RETURN jsonb_build_object('error','INVALID_ATTACHMENT'); END IF;
   IF jsonb_typeof(p->'content') IS DISTINCT FROM 'string' OR length(p->>'content')>6990508 THEN RETURN jsonb_build_object('error','ATTACHMENT_TOO_LARGE'); END IF;
   b:=decode(p->>'content','base64');
   IF octet_length(b) NOT BETWEEN 1 AND 5242880 THEN RETURN jsonb_build_object('error','ATTACHMENT_TOO_LARGE'); END IF;
