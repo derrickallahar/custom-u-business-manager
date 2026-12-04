@@ -61,7 +61,19 @@ function checks(form,key,title,choices,list){
 }
 function safeLink(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port?u.href:null;}catch{return null;}}
 function attachmentsPath(id){return '/api/jobs/requests/'+encodeURIComponent(id)+'/attachments';}
-const fileExtensions=/\.(pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp)$/i;
+const fileExtensions=/\.(pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp|gif|tiff?|mp4|mov|mp3|wav)$/i;
+const acceptedFiles='.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp,.gif,.tif,.tiff,.mp4,.mov,.mp3,.wav';
+function queueFileBatch(files,savedCount=0){
+ let added=0,skipped=0;
+ for(const f of files){
+  if(savedCount+pendingAttachments.length>=12||!f.size||f.size>5242880||f.name.length>160||!fileExtensions.test(f.name)||/[\u0000-\u001f/\\]/.test(f.name)){skipped++;continue;}
+  if(pendingAttachments.some(x=>x.kind==='file'&&x.name===f.name&&x.file.size===f.size&&x.file.lastModified===f.lastModified)){skipped++;continue;}
+  pendingAttachments.push({id:crypto.randomUUID(),kind:'file',name:f.name,file:f});added++;
+ }
+ return {added,skipped};
+}
+function batchNote(skipped){return skipped?' '+skipped+' skipped (duplicate, unsupported, too large, or above the 12-item limit).':'';}
+
 async function flushPending(id){
  const path=attachmentsPath(id);
  for(const a of pendingAttachments.slice()){
@@ -89,15 +101,11 @@ function pendingList(box){
 function renderNewAttachments(r,box){
  box.append(n('h3','Documents and links'),n('p','Add files and links now. Nothing uploads until you save the draft.','muted'));
  const queued=n('div');pendingList(queued);box.append(queued);
- const file=n('input');file.type='file';file.multiple=true;file.accept='.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';file.setAttribute('aria-label','Document to attach');
+ const file=n('input');file.type='file';file.multiple=true;file.accept=acceptedFiles;file.setAttribute('aria-label','Files to attach');
  file.onchange=()=>{
-  for(const f of file.files){
-   if(pendingAttachments.length>=12){say(errors.ATTACHMENT_LIMIT,true);break;}
-   if(!f.size||f.size>5242880){say(errors.ATTACHMENT_TOO_LARGE,true);continue;}
-   if(f.name.length>160||!fileExtensions.test(f.name)||/[\u0000-\u001f/\\]/.test(f.name)){say(errors.INVALID_ATTACHMENT,true);continue;}
-   pendingAttachments.push({id:crypto.randomUUID(),kind:'file',name:f.name,file:f});dirty=true;
-  }
+  const {added,skipped}=queueFileBatch(file.files);if(added)dirty=true;
   file.value='';pendingList(queued);
+  if(added||skipped)say(added+' selected for draft.'+batchNote(skipped),!added&&!!skipped);
  };
  const label=n('input');label.placeholder='Link label';label.maxLength=160;label.setAttribute('aria-label','Link label');
  const url=n('input');url.type='url';url.placeholder='https://…';url.maxLength=1000;url.setAttribute('aria-label','HTTPS link');
@@ -110,7 +118,7 @@ function renderNewAttachments(r,box){
   label.value='';url.value='';pendingList(queued);return true;
  };
  label.oninput=url.oninput=()=>{dirty=true;};
- box.append(file,label,url,button('Attach link',async()=>{addLink();}),n('p','Use sample files only in TEST. Up to 5 MiB per document.','muted'));
+ box.append(file,label,url,button('Attach link',async()=>{addLink();}),n('p','Use sample files only in TEST. Select multiple images, documents or short audio/video files. Up to 5 MiB per file and 12 files or links per request in TEST. Use links for bigger media.','muted'));
  r.queueTypedLink=addLink;
 }
 async function renderAssets(r,box){
@@ -132,16 +140,21 @@ async function renderAssets(r,box){
   else say('All pending attachments saved.');
  }));}
  const form=n('div',undefined,'row compact');
- const file=n('input');file.type='file';file.accept='.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';file.setAttribute('aria-label','Document to attach');
- const upload=button('Attach document',async()=>{const f=file.files[0];if(!f||f.size<1||f.size>5242880){say(errors.ATTACHMENT_TOO_LARGE,true);return;}
-  const fd=new FormData();fd.append('file',f);fd.append('attachment_id',crypto.randomUUID());await api(path,fd);await renderAssets(r,box);say('Document attached.');
+ const file=n('input');file.type='file';file.multiple=true;file.accept=acceptedFiles;file.setAttribute('aria-label','Files to attach');
+ const upload=button('Attach selected files',async()=>{
+  if(!file.files.length){say('Select one or more files first.',true);return;}
+  const {added,skipped}=queueFileBatch(file.files,assets.items.length);
+  if(!added){say('No files added.'+batchNote(skipped),true);return;}
+  file.value='';await flushPending(r.id);await renderAssets(r,box);
+  if(pendingAttachments.length)say('Some files are still pending. Retry those files only.'+batchNote(skipped),true);
+  else say(added+' file'+(added===1?'':'s')+' attached.'+batchNote(skipped));
  });
  const label=n('input');label.placeholder='Link label';label.maxLength=160;label.setAttribute('aria-label','Link label');
  const url=n('input');url.type='url';url.placeholder='https://…';url.maxLength=1000;url.setAttribute('aria-label','HTTPS link');
  const add=button('Attach link',async()=>{const u=safeLink(url.value.trim());if(!label.value.trim()||!u){say(errors.INVALID_ATTACHMENT,true);return;}
   await api(path,{attachment_id:crypto.randomUUID(),name:label.value.trim(),url:u});await renderAssets(r,box);say('Link attached.');
  });
- form.append(file,upload,label,url,add);box.append(form,n('p','Use fictional files only in TEST. Up to 5 MiB per document. Links keep their original sharing permissions.','muted'));
+ form.append(file,upload,label,url,add);box.append(form,n('p','Use fictional files only in TEST. Select multiple images, documents or short audio/video files. Up to 5 MiB per file and 12 files or links per request in TEST. Use links for bigger media. Links keep their original sharing permissions.','muted'));
 }
 function printRecord(){
  if(dirty||pendingAttachments.length){say('Save the request and any pending attachments before printing so the checklist matches the saved record.',true);return;}
