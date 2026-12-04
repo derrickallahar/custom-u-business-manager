@@ -1,16 +1,16 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 const n=(tag,txt,cls)=>{const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el;};
-const names={work_order:'Work order',graphic_request:'Graphic request'};
+const names={work_order:'Production work order',graphic_request:'Graphic request',event_order:'Event work order'};
 const states={draft:'Draft',submitted:'Submitted',needs_info:'Needs information',accepted:'Accepted',completed:'Completed',cancelled:'Cancelled'};
-const types={work_order:{printing:'Printing',weeding:'Weeding',lamination:'Lamination',application:'Application',installation:'Installation',dtf:'DTF or heat transfer',specialty:'Wrap or specialty project'},graphic_request:{writing:'Writing or editing',design:'Graphic or web design',photography:'Photography',illustration:'Illustration'}};
+const types={work_order:{printing:'Printing',weeding:'Weeding',lamination:'Lamination',application:'Application',installation:'Installation',dtf:'DTF or heat transfer',specialty:'Wrap or specialty project'},graphic_request:{writing:'Writing or editing',design:'Graphic or web design',photography:'Photography',illustration:'Illustration'},event_order:{event_setup:'Setup / installation',event_branding:'Event graphics / branding',event_staffing:'Event staffing',event_breakdown:'Breakdown',event_delivery:'Delivery / transport'}};
 const provided={copy:'Text/copy',artwork:'Graphic elements',photography:'Photography',samples:'Materials or references'};
-const errors={INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Select an active account.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
+const errors={EVENT_DETAILS_REQUIRED:'Enter the event location, date and start time before submitting.',EVENT_TEAMS_REQUIRED:'Record dispatch and breakdown leads and a packing list before accepting the event.',INVALID_ATTACHMENT:'Use a supported document or image, or a valid HTTPS link.',ATTACHMENT_TOO_LARGE:'Choose a non-empty supported file up to 5 MiB.',ATTACHMENT_LIMIT:'The request already has 12 attachments or links.',ATTACHMENT_EXISTS:'This attachment may have saved already. Reopen the request to check.',INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Select an active account.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
 let me,queue,current,busy=false,dirty=false,filter='';
 function say(s,error=false){$('status').textContent=s;$('status').classList.toggle('error',error);}
 async function api(url,body){
  let response;
- try {response=await fetch(url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,credentials:'same-origin',cache:'no-store'});}
+ try {response=await fetch(url,{method:body?'POST':'GET',headers:body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:undefined,body:body instanceof FormData?body:body?JSON.stringify(body):undefined,credentials:'same-origin',cache:'no-store'});}
  catch {throw Error('Could not confirm the request. Reopen the queue before retrying.');}
  if(response.status===401){$('workspace').hidden=true;$('detail').replaceChildren();throw Error('Sign in to Business Manager to continue.');}
  let r;try{r=await response.json();}catch{throw Error('Unexpected response. The last operation was not confirmed.');}
@@ -24,7 +24,7 @@ function staff(id){return queue.staff.find(s=>s.id===id)?.label||(id===me.user_i
 function leave(){return !dirty||window.confirm('Discard unsaved request changes?');}
 function detailLink(job){const a=n('a','Open '+job.number);a.href='/jobs?id='+encodeURIComponent(job.id)+'&mode=test';return a;}
 function drawQueue(){
- const root=$('queue'),entry=$('create');root.replaceChildren();entry.replaceChildren();if(queue.own_create)entry.append(button('New work order',()=>start('work_order'),true));if(queue.graphic_create)entry.append(button('New graphic request',()=>start('graphic_request'),true));
+ const root=$('queue'),entry=$('create');root.replaceChildren();entry.replaceChildren();if(queue.own_create)entry.append(button('New production work order',()=>start('work_order'),true),button('New event work order',()=>start('event_order'),true));if(queue.graphic_create)entry.append(button('New graphic request',()=>start('graphic_request'),true));
  const filters=n('label','Filter by type or status');const select=n('select');
  for(const [id,t] of [['','All visible requests'],...Object.entries(names),...Object.entries(states)]){const o=n('option',t);o.value=id;select.append(o);}
  select.value=filter;select.onchange=()=>{filter=select.value;drawQueue();$('queue').querySelector('select').focus();};filters.append(select);root.append(filters);
@@ -34,7 +34,7 @@ function drawQueue(){
   text.append(n('strong',names[x.kind]+' '+x.serial+' · '+x.title),n('div',x.client+' · '+states[x.status]+' · '+x.priority+(x.due_date?' · requested '+x.due_date:''),'muted'));
   tile.append(text,button('Open '+names[x.kind].toLowerCase()+' '+x.serial,async()=>{if(!leave())return;await open(x.id);}));root.append(tile);}
 }
-function newDetails(){return {title:'',client:'',contact:'',phone:'',email:'',department:'',priority:'normal',due_date:'',description:'',purpose:'',audience:'',materials:'',existing_input:'unknown',provided:[],services:[],reviewers:'',final_approver:'',notes:'',file_reference:'',finish_specs:'',budget:''};}
+function newDetails(){return {title:'',client:'',contact:'',phone:'',email:'',department:'',priority:'normal',due_date:'',description:'',purpose:'',audience:'',materials:'',existing_input:'unknown',provided:[],services:[],reviewers:'',final_approver:'',notes:'',file_reference:'',finish_specs:'',budget:'',checklist:'',event_location:'',event_date:'',event_start:'',event_end:'',dispatch_lead:'',breakdown_lead:''};}
 function start(kind,source=null){if(!leave())return;dirty=false;const details=newDetails();
  if(source)for(const k of ['client','contact','phone','email','department','priority','due_date','purpose','audience','reviewers','final_approver'])details[k]=source.details[k];
  current={data:{id:crypto.randomUUID(),version:0,kind,status:'draft',requester:me.user_id,source_request_id:source?.id,details},history:[]};render(true);
@@ -49,12 +49,66 @@ async function saveAction(op,more={}){
 function field(form,config,key,label,opts={}){
  const wrap=n('label',label,opts.wide?'wide':undefined);let f;
  if(opts.select){f=n('select');for(const [v,t] of Object.entries(opts.select)){const o=n('option',t);o.value=v;f.append(o);}}
- else {f=n(opts.multi?'textarea':'input');if(!opts.multi)f.type=opts.type||'text';f.maxLength=opts.multi?3000:300;}
+ else {f=n(opts.multi?'textarea':'input');if(!opts.multi)f.type=opts.type||'text';f.maxLength=opts.max||(opts.multi?3000:300);if(opts.rows)f.rows=opts.rows;}
  f.name=key;f.value=config[key];f.required=!!opts.required;wrap.append(f);form.append(wrap);
 }
 function checks(form,key,title,choices,list){
  const fs=n('fieldset');fs.className='wide';fs.append(n('legend',title));const row=n('div',undefined,'row compact');
  for(const [id,t] of Object.entries(choices)){const label=n('label',undefined,'choice'),box=n('input');box.name=key;box.value=id;box.type='checkbox';box.checked=list.includes(id);label.append(box,document.createTextNode(t));row.append(label);}fs.append(row);form.append(fs);
+}
+function safeLink(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port?u.href:null;}catch{return null;}}
+async function renderAssets(r,box){
+ const path='/api/jobs/requests/'+encodeURIComponent(r.id)+'/attachments';
+ const assets=await api(path);
+ if(current?.data?.id!==r.id||!box.isConnected)return;
+ current.assets=assets.items;
+ box.replaceChildren(n('h3','Documents and links'));
+ const ul=n('ul',undefined,'attachments');
+ for(const item of assets.items){const li=n('li'),href=item.kind==='link'?safeLink(item.url):path+'/'+encodeURIComponent(item.id);
+  if(href){const a=n('a',item.name);a.href=href;if(item.kind==='link'){a.target='_blank';a.rel='noopener noreferrer';}li.append(a);}else li.textContent=item.name;
+  ul.append(li);
+ }
+ if(assets.items.length)box.append(ul);else box.append(n('p','No documents or links yet.','muted'));
+ if(!assets.can_add)return;
+ const form=n('div',undefined,'row compact');
+ const file=n('input');file.type='file';file.accept='.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';file.setAttribute('aria-label','Document to attach');
+ const upload=button('Attach document',async()=>{const f=file.files[0];if(!f||f.size<1||f.size>5242880){say(errors.ATTACHMENT_TOO_LARGE,true);return;}
+  const fd=new FormData();fd.append('file',f);fd.append('attachment_id',crypto.randomUUID());await api(path,fd);await renderAssets(r,box);say('Document attached.');
+ });
+ const label=n('input');label.placeholder='Link label';label.maxLength=160;label.setAttribute('aria-label','Link label');
+ const url=n('input');url.type='url';url.placeholder='https://…';url.maxLength=1000;url.setAttribute('aria-label','HTTPS link');
+ const add=button('Attach link',async()=>{const u=safeLink(url.value.trim());if(!label.value.trim()||!u){say(errors.INVALID_ATTACHMENT,true);return;}
+  await api(path,{attachment_id:crypto.randomUUID(),name:label.value.trim(),url:u});await renderAssets(r,box);say('Link attached.');
+ });
+ form.append(file,upload,label,url,add);box.append(form,n('p','Use fictional files only in TEST. Up to 5 MiB per document. Links keep their original sharing permissions.','muted'));
+}
+function printRecord(){
+ if(dirty){say('Save the request before printing so the checklist matches the saved record.',true);return;}
+ const r=current.data;if(!r.serial)return;
+ const d=r.details,dest=$('print-sheet');dest.replaceChildren(n('h1','CUSTOM U | '+names[r.kind]),n('p','TEST • Request '+r.serial+' • '+states[r.status]),n('h2',d.title));
+ function line(label,value){if(!value)return;const p=n('p');p.append(n('strong',label+': '),document.createTextNode(value));dest.append(p);}
+ line('Client / project',d.client);line('Date needed',d.due_date);line('Owner',staff(r.assignee));if(current.job)line('Job',current.job.number);
+ if(r.kind==='event_order'){
+  dest.append(n('h2','Event and crew'));
+  line('Venue',d.event_location);line('Event schedule (Nassau time)',[d.event_date,d.event_start,d.event_end?'to '+d.event_end:''].filter(Boolean).join(' '));line('Dispatch lead',d.dispatch_lead);line('Breakdown lead',d.breakdown_lead);
+ }
+ dest.append(n('h2','Scope and handoff'));
+ line('Services',d.services.map(x=>types[r.kind][x]).filter(Boolean).join(', '));
+ line('Description',d.description);line('Purpose',d.purpose);line('Audience',d.audience);
+ line('Provided',d.provided.map(x=>provided[x]).filter(Boolean).join(', '));
+ line('Materials',d.materials);line('Specifications',d.finish_specs);line('File or sample reference',d.file_reference);
+ line('Reviewers',d.reviewers);line('Final approver',d.final_approver);line('Notes',d.notes);
+ if(r.kind!=='graphic_request'){
+  dest.append(n('h2','Packing checklist'));
+  const table=n('table',undefined,'packing'),heading=n('thead'),top=n('tr'),body=n('tbody');
+  for(const label of ['Tools or materials','Packed','Returned'])top.append(n('th',label));heading.append(top);table.append(heading);
+  const items=(d.checklist||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  for(const item of items.length?items:['','', '']){const tr=n('tr');tr.append(n('td',item||'____________________________'));for(let i=0;i<2;i++){const td=n('td');td.append(n('span',undefined,'tick'));tr.append(td);}body.append(tr);}
+  table.append(body);dest.append(table);
+  line('Checked by','___________________   Date: _______________');
+ }
+ if(current.assets?.length){dest.append(n('h2','References'));for(const a of current.assets)line(a.kind==='file'?'Document':'Link label',a.name);}
+ window.print();
 }
 function render(scroll){
  const container=$('detail'),r=current.data,d=r.details,owner=r.requester===me.user_id,assigned=r.assignee===me.user_id,editor=queue.editor===true,admin=me.role==='admin',editable=(owner||admin)&&['draft','needs_info'].includes(r.status);
@@ -69,12 +123,20 @@ function render(scroll){
   field(f,d,'phone','Phone',{type:'tel'});field(f,d,'email','Email',{type:'email'});
   field(f,d,'priority','Priority',{select:{normal:'Normal',high:'High',urgent:'Urgent'}});field(f,d,'due_date','Date needed (Nassau)');
   f.elements.due_date.type='date';
+  if(r.kind==='event_order'){
+   field(f,d,'event_location','Event venue and address',{wide:true});
+   field(f,d,'event_date','Event date (Nassau)',{type:'date'});
+   field(f,d,'event_start','Start time (Nassau)',{type:'time'});
+   field(f,d,'event_end','End time (Nassau, if known)',{type:'time'});
+   field(f,d,'dispatch_lead','Dispatch lead');field(f,d,'breakdown_lead','Breakdown lead');
+  }
   field(f,d,'description','Request description',{multi:true,wide:true});field(f,d,'purpose','Purpose of piece');field(f,d,'audience','Target audience');
   checks(f,'services','Service required',types[r.kind],d.services);checks(f,'provided','Supplied by requesting party',provided,d.provided);
   field(f,d,'existing_input',r.kind==='work_order'?'Existing artwork available?':'Existing photography available?',{select:{unknown:'Not yet known',yes:'Yes',no:'No'}});
-  field(f,d,'file_reference','Artwork/sample reference (no upload in this preview)');
+  field(f,d,'file_reference','Artwork/sample reference (optional)');
   field(f,d,'materials',r.kind==='work_order'?'Client-supplied materials or artwork details':'References or supplied materials',{multi:true,wide:true});
-  field(f,d,'finish_specs',r.kind==='work_order'?'Quantity, size, stock, finish and handoff':'Expected outputs, sizes and formats',{multi:true,wide:true});
+  field(f,d,'finish_specs',r.kind==='work_order'?'Quantity, size, stock, finish and handoff':r.kind==='event_order'?'Setup, access and breakdown instructions':'Expected outputs, sizes and formats',{multi:true,wide:true});
+  if(r.kind!=='graphic_request')field(f,d,'checklist',r.kind==='event_order'?'Tools and materials to pack (one item per line, include quantity)':'Tools and materials for install or handoff (one item per line)',{multi:true,wide:true,max:6000,rows:10});
   if(r.kind==='graphic_request')field(f,d,'budget','Budget in BSD (optional)');
   field(f,d,'reviewers','Reviewers (names)');field(f,d,'final_approver','Final approver (name)');
   field(f,d,'notes','Additional notes',{multi:true,wide:true});
@@ -83,15 +145,24 @@ function render(scroll){
   container.append(f,n('p','The request may be saved before every detail is known. Add the client/project, date needed, description and a service before submitting.','muted'));
  }else{
   const body=n('div',undefined,'grid');
-  const ds={title:'Title',client:'Client/project',contact:'Contact',department:'Routing department',phone:'Phone',email:'Email',priority:'Priority',due_date:'Date needed',description:'Description',purpose:'Purpose',audience:'Audience',existing_input:'Existing art/photography',file_reference:'File/sample reference',materials:'Materials supplied',finish_specs:'Requested specs',budget:'Budget (BSD)',reviewers:'Reviewers',final_approver:'Final approver',notes:'Notes',services:'Services',provided:'Items supplied'};
+  const ds={title:'Title',client:'Client/project',contact:'Contact',department:'Routing department',phone:'Phone',email:'Email',priority:'Priority',due_date:'Date needed',description:'Description',purpose:'Purpose',audience:'Audience',existing_input:'Existing art/photography',file_reference:'File/sample reference',event_location:'Event venue',event_date:'Event date (Nassau)',event_start:'Start (Nassau)',event_end:'End (Nassau)',dispatch_lead:'Dispatch lead',breakdown_lead:'Breakdown lead',checklist:'Tools and materials',materials:'Materials supplied',finish_specs:'Requested specs',budget:'Budget (BSD)',reviewers:'Reviewers',final_approver:'Final approver',notes:'Notes',services:'Services',provided:'Items supplied'};
   for(const [k,t] of Object.entries(ds)){let v=d[k];if(Array.isArray(v))v=v.map(i=>(k==='provided'?provided:types[r.kind])[i]||i).join(', ');if(v){const x=n('section');x.append(n('strong',t),n('div',v,'pre'));body.append(x);}}container.append(body);
  }
  if(r.version){
-  const other=r.kind==='work_order'?'graphic_request':'work_order';
   const row=n('div',undefined,'row compact');
   if(r.source_request_id)row.append(button('Open source request',async()=>{if(leave())await open(r.source_request_id);}));
-  if(r.status!=='cancelled'&&(other==='work_order'?queue.own_create:queue.graphic_create))row.append(button('Start linked '+names[other].toLowerCase(),()=>start(other,r)));
+  for(const other of Object.keys(names))if(other!==r.kind&&r.status!=='cancelled'&&(other==='graphic_request'?queue.graphic_create:queue.own_create))row.append(button('Start linked '+names[other].toLowerCase(),()=>start(other,r)));
+  row.append(button('Print '+(r.kind==='graphic_request'?'request':'checklist'),async()=>printRecord()));
   container.append(row);
+  const attachments=n('section');attachments.id='request-attachments';attachments.append(n('p','Loading attachments…','muted'));container.append(attachments);
+  renderAssets(r,attachments).catch(()=>{attachments.replaceChildren(n('p','Attachments couldn’t be loaded. Reopen the request to try again.','muted'));});
+  if(admin&&r.status==='completed'){
+   const group=n('div',undefined,'row compact');const note=n('input');note.placeholder='Reason to reopen';note.setAttribute('aria-label','Reason to reopen');note.maxLength=500;
+   group.append(note,button('Reopen completed request',async()=>{
+    if(note.value.trim().length<3){say('Enter a brief reason before reopening.',true);return;}
+    await saveAction('reopen',{reason:note.value.trim()});
+   }));container.append(group);
+  }
  }
  if(r.version&& !['completed','cancelled'].includes(r.status)){
   const controls=n('div',undefined,'row compact');controls.id='request-actions';
