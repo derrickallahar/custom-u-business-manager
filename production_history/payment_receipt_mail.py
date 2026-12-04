@@ -1,0 +1,120 @@
+"""Dispatch approved live invoice payment receipts with durable, once-only claims."""
+import base64
+from datetime import date
+import hashlib
+import hmac
+import io
+import os
+import re
+import time
+
+from branding import draw_logo
+from catalogue_pdf import fonts, paragraph
+from email_delivery import Resend, Settings, address, canonical, clean, identifier
+from payment_rules import METHODS
+from reportlab.lib.colors import HexColor
+from reportlab.pdfgen import canvas
+from workspace_codec import parse
+
+ENDPOINT='/rest/v1/rpc/custom_u_payment_receipts_165'
+
+def money(cents):
+    if type(cents) is not int or not 0<=cents<=10**13:raise ValueError('INVALID_RECEIPT_AMOUNT')
+    return f'BSD {cents//100:,}.{cents%100:02d}'
+
+def email_body(row, settings):
+    receipt=clean(row['number'],60,True)
+    if not re.fullmatch(r'CU-R-[0-9]{8}',receipt):raise ValueError('INVALID_RECEIPT_NUMBER')
+    invoice=clean(row['invoice_number'],60,True)
+    customer=clean(row['customer'],254,True)
+    paid=money(row['amount_cents'])
+    balance=money(row['balance_cents'])
+    day=date.fromisoformat(row['payment_date']).isoformat()
+    method=METHODS[row['method']]
+    if row['amount_cents']==0:raise ValueError('INVALID_RECEIPT_AMOUNT')
+    recipient=address(row['recipient'])
+    try:reply=address(row.get('staff_email'))
+    except ValueError:reply=settings.reply_to
+    fields=(('Receipt',receipt),('Invoice',invoice),('Payment date',day),('Method',method),
+            ('Payment received',paid),('Balance after this payment',balance))
+    data=io.BytesIO()
+    c=canvas.Canvas(data,pagesize=(612,792),invariant=1,pageCompression=1)
+    c.setTitle('Custom U Payment Receipt '+receipt);c.setAuthor('Custom U')
+    fonts();draw_logo(c,48,740,142)
+    c.setFillColor(HexColor('#b61932'));c.rect(48,626,516,3,fill=1,stroke=0)
+    paragraph(c,'Payment receipt',48,610,516,38,24,True)
+    paragraph(c,'Received from '+customer,48,554,516,60,13)
+    top=472
+    for label,value in fields:
+        c.setStrokeColor(HexColor('#e1e4ea'));c.line(48,top-43,564,top-43)
+        paragraph(c,label,54,top,242,30,11)
+        paragraph(c,value,300,top,252,30,11,True)
+        top-=51
+    paragraph(c,'Thank you for your payment. This receipt acknowledges the recorded payment. It is not a replacement invoice.',48,129,516,46,10)
+    c.showPage();c.save()
+    pdf=data.getvalue()
+    info='\n'.join(k+': '+v for k,v in fields)
+    return {'from':settings.sender,'to':[recipient],'reply_to':reply,
+            'subject':'Custom U payment receipt '+receipt+' · Invoice '+invoice,
+            'text':'Hello,\n\nThank you for your payment. Your receipt is attached.\n\n'+info+'\n\nCustom U',
+            'attachments':[{'filename':'CustomU_'+receipt+'.pdf','content':base64.b64encode(pdf).decode('ascii')}]}
+
+class Runner:
+    def __init__(self,provider,settings,transport):
+        self.provider=provider;self.settings=settings;self.transport=transport
+
+    def live(self):
+        return self.settings is not None and self.settings.ready and not self.settings.test_mode
+
+    def signed(self,command,actor=None):
+        if not self.live():raise ValueError('AUTOMATIC_RECEIPTS_UNAVAILABLE')
+        message=canonical({'command':command,'actor':identifier(actor) if actor else None,'expires':int(time.time())+80,'live':True})
+        sig=hmac.new(bytes.fromhex(self.settings.secret),('payment-receipt165\n'+message).encode(),hashlib.sha256).hexdigest()
+        return {'message':message,'signature':sig}
+
+    def call(self,command):
+        result=parse(self.provider.call(ENDPOINT,None,{'payload':self.signed(command)},limit=40000))
+        if not isinstance(result,dict) or 'error' in result:raise RuntimeError('RECEIPT_DISPATCH_UNAVAILABLE')
+        return result
+
+    def dispatch(self,payment_id=None,invoice_id=None,limit=8):
+        if not self.live():return 0
+        claim={'op':'claim'}
+        if payment_id:claim['id']=identifier(payment_id);limit=1
+        if invoice_id:claim['invoice_id']=identifier(invoice_id)
+        attempts=0
+        for _ in range(min(max(limit,0),30)):
+            result=self.call(claim)
+            if result.get('skipped'):continue
+            row=result.get('delivery')
+            if not row:break
+            ident=identifier(row['id']);pid=None
+            try:body=email_body(row,self.settings)
+            except (ValueError,KeyError,TypeError):state='rejected'
+            else:
+                if self.call({'op':'check','id':ident}).get('allowed') is not True:state='cancelled'
+                else:
+                    try:state,pid,_=self.transport._post(body,'customu-payment-receipt-165/'+ident,10)
+                    except Exception:state='uncertain'
+                    if state not in ('accepted','rejected','uncertain'):state='uncertain'
+            if state!='accepted':pid=None
+            elif not isinstance(pid,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,100}',pid):state,pid='uncertain',None
+            attempts+=1
+            # A provider timeout or failed result read never triggers a second send.
+            if self.call({'op':'settle','id':ident,'state':state,'provider_id':pid}).get('settled') is not True:
+                raise RuntimeError('RECEIPT_OUTCOME_UNCONFIRMED')
+        return attempts
+
+def main():
+    try:
+        s=Settings()
+        if not s.ready or s.test_mode:return 0
+        from production_app import Supabase
+        n=Runner(Supabase(os.getenv('CUSTOMU_PRODUCTION_PUBLISHABLE_KEY','')),s,Resend(s.api_key)).dispatch(limit=30)
+        print('Payment receipt queue processed:',n)
+        return 0
+    except Exception:
+        print('Payment receipt queue could not complete. Review status before manually sharing another receipt.')
+        return 1
+
+if __name__=='__main__':raise SystemExit(main())
