@@ -50,11 +50,18 @@ def install(app,provider,session,enabled,root,failure):
         except (ValueError,TypeError,KeyError):raise failure('INVALID_SCHEDULE',400) from None
         if chosen=='live' and data['settings']['enabled'] and not live_ready():raise failure('REMINDER_LIVE_DISABLED',409)
         return jsonify(call(rec,{'op':'save',**data}))
+    @app.post('/api/reminders/collections-test')
+    def reminders_collection_save_169():
+        request.max_content_length=4000;rec,_=gate()
+        data=request.get_json()
+        if not isinstance(data,dict) or set(data)!={'source','target','category','expected_version','reason'}:
+            raise failure('INVALID_REQUEST',400)
+        return jsonify(call(rec,{'mode':'test','op':'collection_save',**data}))
     @app.get('/api/reminders/preview')
     def reminders_preview():
         rec,_=gate();chosen=mode(request.args.get('mode','test'));result=state(rec,chosen,request.args.get('as_of',current_date()))
         found=next((c for c in result['candidates'] if c['invoice']['id']==request.args.get('id') and c['invoice']['source']==request.args.get('source')),None)
-        if not found or found['stage'] is None or found['invoice']['balance_cents']<=0:raise failure('REMINDER_NOT_DUE',409)
+        if not found or found['stage'] is None or found['invoice']['balance_cents']<=0 or found['reason']=='COLLECTIONS_HOLD':raise failure('REMINDER_NOT_DUE',409)
         try:packet=app.extensions['reminder_runner_factory']().packet(found,result['as_of'],chosen,result['settings'])
         except (ValueError,ReminderError):raise failure('REMINDER_PREVIEW_UNAVAILABLE',409) from None
         check(rec);return jsonify(data=packet,preview_only=True)
