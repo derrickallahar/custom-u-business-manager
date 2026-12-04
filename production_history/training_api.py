@@ -4,7 +4,7 @@ from flask import request, jsonify, make_response
 from workspace_codec import parse
 from training_pdf import guide_pdf
 
-READ = {'list', 'get', 'report'}
+READ = {'list', 'get', 'report', 'review_attempt'}
 WRITE = {'save', 'publish', 'archive', 'assign', 'read', 'submit', 'ack_retake'}
 
 def install(app, provider, session, enabled, root, failure):
@@ -30,7 +30,9 @@ def install(app, provider, session, enabled, root, failure):
     def training_read():
         payload=request.args.to_dict()
         if payload.get('op') not in READ: raise failure('INVALID_REQUEST',400)
-        return jsonify(rpc(payload))
+        response=jsonify(rpc(payload))
+        if payload.get('op')=='review_attempt':response.headers['Cache-Control']='private, no-store'
+        return response
     @app.post('/api/training/action')
     def training_action():
         session();request.max_content_length=240000;payload=request.get_json()
