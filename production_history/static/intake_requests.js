@@ -6,7 +6,7 @@ const states={draft:'Draft',submitted:'Submitted',needs_info:'Needs information'
 const types={work_order:{printing:'Printing',weeding:'Weeding',lamination:'Lamination',application:'Application',installation:'Installation',dtf:'DTF or heat transfer',specialty:'Wrap or specialty project'},graphic_request:{writing:'Writing or editing',design:'Graphic or web design',photography:'Photography',illustration:'Illustration'},event_order:{event_setup:'Setup / installation',event_branding:'Event graphics / branding',event_staffing:'Event staffing',event_breakdown:'Breakdown',event_delivery:'Delivery / transport'}};
 const provided={copy:'Text/copy',artwork:'Graphic elements',photography:'Photography',samples:'Materials or references'};
 const errors={EVENT_DETAILS_REQUIRED:'Enter the event location, date and start time before submitting.',EVENT_TEAMS_REQUIRED:'Record dispatch and breakdown leads and a packing list before accepting the event.',INVALID_ATTACHMENT:'Use a supported document or image, or a valid HTTPS link.',ATTACHMENT_TOO_LARGE:'Choose a non-empty supported file up to 5 MiB.',ATTACHMENT_LIMIT:'The request already has 12 attachments or links.',ATTACHMENT_EXISTS:'This attachment may have saved already. Reopen the request to check.',INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Select an active account.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
-let me,queue,current,busy=false,dirty=false,filter='';
+let me,queue,current,busy=false,dirty=false,filter='',pendingAttachments=[];
 function say(s,error=false){$('status').textContent=s;$('status').classList.toggle('error',error);}
 async function api(url,body){
  let response;
@@ -21,7 +21,7 @@ async function run(f){if(busy)return;busy=true;try{await f();}catch(e){say(e.mes
 function button(label,fn,primary=false){const b=n('button',label,primary?'primary':undefined);b.type='button';b.onclick=()=>run(fn);return b;}
 function time(iso){return new Intl.DateTimeFormat('en-US',{timeZone:'America/Nassau',dateStyle:'medium',timeStyle:'short'}).format(new Date(iso));}
 function staff(id){return queue.staff.find(s=>s.id===id)?.label||(id===me.user_id?(me.full_name||me.email):id?'Assigned staff':'Unassigned');}
-function leave(){return !dirty||window.confirm('Discard unsaved request changes?');}
+function leave(){return !(dirty||pendingAttachments.length)||window.confirm('Discard unsaved request changes and any pending attachments?');}
 function detailLink(job){const a=n('a','Open '+job.number);a.href='/jobs?id='+encodeURIComponent(job.id)+'&mode=test';return a;}
 function drawQueue(){
  const root=$('queue'),entry=$('create');root.replaceChildren();entry.replaceChildren();if(queue.own_create)entry.append(button('New production work order',()=>start('work_order'),true),button('New event work order',()=>start('event_order'),true));if(queue.graphic_create)entry.append(button('New graphic request',()=>start('graphic_request'),true));
@@ -35,15 +35,18 @@ function drawQueue(){
   tile.append(text,button('Open '+names[x.kind].toLowerCase()+' '+x.serial,async()=>{if(!leave())return;await open(x.id);}));root.append(tile);}
 }
 function newDetails(){return {title:'',client:'',contact:'',phone:'',email:'',department:'',priority:'normal',due_date:'',description:'',purpose:'',audience:'',materials:'',existing_input:'unknown',provided:[],services:[],reviewers:'',final_approver:'',notes:'',file_reference:'',finish_specs:'',budget:'',checklist:'',event_location:'',event_date:'',event_start:'',event_end:'',dispatch_lead:'',breakdown_lead:''};}
-function start(kind,source=null){if(!leave())return;dirty=false;const details=newDetails();
+function start(kind,source=null){if(!leave())return;dirty=false;pendingAttachments=[];const details=newDetails();
  if(source)for(const k of ['client','contact','phone','email','department','priority','due_date','purpose','audience','reviewers','final_approver'])details[k]=source.details[k];
  current={data:{id:crypto.randomUUID(),version:0,kind,status:'draft',requester:me.user_id,source_request_id:source?.id,details},history:[]};render(true);
 }
 async function refresh(){queue=await api('/api/jobs/requests');drawQueue();}
-async function open(id){current=await api('/api/jobs/requests/'+encodeURIComponent(id));dirty=false;render(true);}
+async function open(id){current=await api('/api/jobs/requests/'+encodeURIComponent(id));dirty=false;pendingAttachments=[];render(true);}
 async function saveAction(op,more={}){
  const r=current.data;current=await api('/api/jobs/requests',{op,id:r.id,version:r.version,...more});dirty=false;
- render(false);say('Saved. '+states[current.data.status]+'.');
+ if(op==='save'&&pendingAttachments.length)await flushPending(current.data.id);
+ render(false);
+ if(pendingAttachments.length)say('Draft saved. Some attachments are still pending. Retry or remove them before submitting.',true);
+ else say('Saved. '+states[current.data.status]+'.');
  try{await refresh();}catch{say('The request saved. Reload the page to refresh the queue.',true);}
 }
 function field(form,config,key,label,opts={}){
@@ -57,6 +60,59 @@ function checks(form,key,title,choices,list){
  for(const [id,t] of Object.entries(choices)){const label=n('label',undefined,'choice'),box=n('input');box.name=key;box.value=id;box.type='checkbox';box.checked=list.includes(id);label.append(box,document.createTextNode(t));row.append(label);}fs.append(row);form.append(fs);
 }
 function safeLink(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port?u.href:null;}catch{return null;}}
+function attachmentsPath(id){return '/api/jobs/requests/'+encodeURIComponent(id)+'/attachments';}
+const fileExtensions=/\.(pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp)$/i;
+async function flushPending(id){
+ const path=attachmentsPath(id);
+ for(const a of pendingAttachments.slice()){
+  try{
+   if(a.kind==='file'){const fd=new FormData();fd.append('file',a.file);fd.append('attachment_id',a.id);await api(path,fd);}
+   else await api(path,{attachment_id:a.id,name:a.name,url:a.url});
+   pendingAttachments=pendingAttachments.filter(x=>x.id!==a.id);
+  }catch(error){
+   a.error=error.message;
+   try{const saved=await api(path);if(saved.items.some(x=>x.id===a.id))pendingAttachments=pendingAttachments.filter(x=>x.id!==a.id);}catch{}
+  }
+ }
+}
+function pendingList(box){
+ box.replaceChildren();
+ if(!pendingAttachments.length)return;
+ const ol=n('ul',undefined,'attachments');
+ for(const a of pendingAttachments){
+  const li=n('li',a.name+' (pending)'+(a.error?' · '+a.error:''));
+  const b=n('button','Remove');b.type='button';b.onclick=()=>{if(busy)return;pendingAttachments=pendingAttachments.filter(x=>x.id!==a.id);pendingList(box);};
+  li.append(' ',b);ol.append(li);
+ }
+ box.append(ol);
+}
+function renderNewAttachments(r,box){
+ box.append(n('h3','Documents and links'),n('p','Add files and links now. Nothing uploads until you save the draft.','muted'));
+ const queued=n('div');pendingList(queued);box.append(queued);
+ const file=n('input');file.type='file';file.multiple=true;file.accept='.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';file.setAttribute('aria-label','Document to attach');
+ file.onchange=()=>{
+  for(const f of file.files){
+   if(pendingAttachments.length>=12){say(errors.ATTACHMENT_LIMIT,true);break;}
+   if(!f.size||f.size>5242880){say(errors.ATTACHMENT_TOO_LARGE,true);continue;}
+   if(f.name.length>160||!fileExtensions.test(f.name)||/[\u0000-\u001f/\\]/.test(f.name)){say(errors.INVALID_ATTACHMENT,true);continue;}
+   pendingAttachments.push({id:crypto.randomUUID(),kind:'file',name:f.name,file:f});dirty=true;
+  }
+  file.value='';pendingList(queued);
+ };
+ const label=n('input');label.placeholder='Link label';label.maxLength=160;label.setAttribute('aria-label','Link label');
+ const url=n('input');url.type='url';url.placeholder='https://…';url.maxLength=1000;url.setAttribute('aria-label','HTTPS link');
+ const addLink=()=>{
+  if(!label.value.trim()&&!url.value.trim())return true;
+  if(pendingAttachments.length>=12){say(errors.ATTACHMENT_LIMIT,true);return false;}
+  const target=safeLink(url.value.trim());
+  if(!label.value.trim()||!target||target.length>1000){say('Enter a link label and a valid HTTPS address, or clear both fields.',true);return false;}
+  pendingAttachments.push({id:crypto.randomUUID(),kind:'link',name:label.value.trim(),url:target});dirty=true;
+  label.value='';url.value='';pendingList(queued);return true;
+ };
+ label.oninput=url.oninput=()=>{dirty=true;};
+ box.append(file,label,url,button('Attach link',async()=>{addLink();}),n('p','Use sample files only in TEST. Up to 5 MiB per document.','muted'));
+ r.queueTypedLink=addLink;
+}
 async function renderAssets(r,box){
  const path='/api/jobs/requests/'+encodeURIComponent(r.id)+'/attachments';
  const assets=await api(path);
@@ -70,6 +126,11 @@ async function renderAssets(r,box){
  }
  if(assets.items.length)box.append(ul);else box.append(n('p','No documents or links yet.','muted'));
  if(!assets.can_add)return;
+ if(pendingAttachments.length){const queued=n('div');pendingList(queued);box.append(queued,button('Retry pending attachments',async()=>{
+  await flushPending(r.id);await renderAssets(r,box);
+  if(pendingAttachments.length)say('Some attachments are still pending. Review the note beside each one.',true);
+  else say('All pending attachments saved.');
+ }));}
  const form=n('div',undefined,'row compact');
  const file=n('input');file.type='file';file.accept='.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp';file.setAttribute('aria-label','Document to attach');
  const upload=button('Attach document',async()=>{const f=file.files[0];if(!f||f.size<1||f.size>5242880){say(errors.ATTACHMENT_TOO_LARGE,true);return;}
@@ -83,7 +144,7 @@ async function renderAssets(r,box){
  form.append(file,upload,label,url,add);box.append(form,n('p','Use fictional files only in TEST. Up to 5 MiB per document. Links keep their original sharing permissions.','muted'));
 }
 function printRecord(){
- if(dirty){say('Save the request before printing so the checklist matches the saved record.',true);return;}
+ if(dirty||pendingAttachments.length){say('Save the request and any pending attachments before printing so the checklist matches the saved record.',true);return;}
  const r=current.data;if(!r.serial)return;
  const d=r.details,dest=$('print-sheet');dest.replaceChildren(n('h1','CUSTOM U | '+names[r.kind]),n('p','TEST • Request '+r.serial+' • '+states[r.status]),n('h2',d.title));
  function line(label,value){if(!value)return;const p=n('p');p.append(n('strong',label+': '),document.createTextNode(value));dest.append(p);}
@@ -141,13 +202,14 @@ function render(scroll){
   field(f,d,'reviewers','Reviewers (names)');field(f,d,'final_approver','Final approver (name)');
   field(f,d,'notes','Additional notes',{multi:true,wide:true});
   const b=n('button','Save draft','primary');b.type='submit';f.append(b);
-  f.oninput=()=>{dirty=true;};f.onsubmit=e=>{e.preventDefault();if(!f.reportValidity())return;run(async()=>{const values=new FormData(f),data=newDetails();for(const k of Object.keys(data)) data[k]=Array.isArray(data[k])?values.getAll(k):String(values.get(k)||'').trim();await saveAction('save',{kind:r.kind,details:data,...(!r.version&&r.source_request_id?{source_request_id:r.source_request_id}:{})});});};
+  f.oninput=()=>{dirty=true;};f.onsubmit=e=>{e.preventDefault();if(!f.reportValidity()||(!r.version&&r.queueTypedLink&&!r.queueTypedLink()))return;run(async()=>{const values=new FormData(f),data=newDetails();for(const k of Object.keys(data)) data[k]=Array.isArray(data[k])?values.getAll(k):String(values.get(k)||'').trim();await saveAction('save',{kind:r.kind,details:data,...(!r.version&&r.source_request_id?{source_request_id:r.source_request_id}:{})});});};
   container.append(f,n('p','The request may be saved before every detail is known. Add the client/project, date needed, description and a service before submitting.','muted'));
  }else{
   const body=n('div',undefined,'grid');
   const ds={title:'Title',client:'Client/project',contact:'Contact',department:'Routing department',phone:'Phone',email:'Email',priority:'Priority',due_date:'Date needed',description:'Description',purpose:'Purpose',audience:'Audience',existing_input:'Existing art/photography',file_reference:'File/sample reference',event_location:'Event venue',event_date:'Event date (Nassau)',event_start:'Start (Nassau)',event_end:'End (Nassau)',dispatch_lead:'Dispatch lead',breakdown_lead:'Breakdown lead',checklist:'Tools and materials',materials:'Materials supplied',finish_specs:'Requested specs',budget:'Budget (BSD)',reviewers:'Reviewers',final_approver:'Final approver',notes:'Notes',services:'Services',provided:'Items supplied'};
   for(const [k,t] of Object.entries(ds)){let v=d[k];if(Array.isArray(v))v=v.map(i=>(k==='provided'?provided:types[r.kind])[i]||i).join(', ');if(v){const x=n('section');x.append(n('strong',t),n('div',v,'pre'));body.append(x);}}container.append(body);
  }
+ if(!r.version&&editable){const box=n('section');box.id='request-attachments';container.append(box);renderNewAttachments(r,box);}
  if(r.version){
   const row=n('div',undefined,'row compact');
   if(r.source_request_id)row.append(button('Open source request',async()=>{if(leave())await open(r.source_request_id);}));
@@ -166,7 +228,7 @@ function render(scroll){
  }
  if(r.version&& !['completed','cancelled'].includes(r.status)){
   const controls=n('div',undefined,'row compact');controls.id='request-actions';
-  const safe=(op,data)=>async()=>{if(dirty){say('Save your changes before using a request action.',true);return;}await saveAction(op,data);};
+  const safe=(op,data)=>async()=>{if(dirty||pendingAttachments.length){say('Save your changes and clear any pending attachments before using a request action.',true);return;}await saveAction(op,data);};
   if((owner||admin)&&['draft','needs_info'].includes(r.status))controls.append(button('Submit request',safe('submit'),true));
   if(editor&&['submitted','needs_info','accepted'].includes(r.status)){
    const select=n('select');select.setAttribute('aria-label','Assign request owner');const blank=n('option','Choose owner');blank.value='';select.append(blank);
@@ -186,6 +248,6 @@ function render(scroll){
  if(current.history.length){const hist=n('details');hist.append(n('summary','Request history'));const ol=n('ol',undefined,'history');for(const h of current.history){ol.append(n('li',time(h.at)+' Nassau · '+h.action.replaceAll('_',' ')+' · '+states[h.status]+(h.note?' · '+h.note:'')));}hist.append(ol);container.append(hist);}
  if(scroll)container.scrollIntoView?.({block:'start',behavior:'smooth'});
 }
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(dirty||pendingAttachments.length){e.preventDefault();e.returnValue='';}});
 run(async()=>{const s=await api('/api/session');me=s.me;if(!me)throw Error('Sign in to Business Manager to continue.');$('identity').textContent=me.full_name||me.email||'';await refresh();$('workspace').hidden=false;say('TEST intake is ready.');});
 })();
