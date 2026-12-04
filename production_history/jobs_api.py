@@ -1,8 +1,9 @@
 """Private job routes. SQL repeats access, approval, deposit and version checks."""
-import base64, io, re
+import base64, hashlib, io, re
 from flask import request,jsonify,send_file
 from staff_access import allowed
 from workspace_codec import parse
+from intake_file_rules import valid as valid_live_attachment
 
 def install(app,provider,session,enabled,root,failure):
     def rpc(payload):
@@ -59,30 +60,45 @@ def install(app,provider,session,enabled,root,failure):
             raise failure('INVALID_REQUEST',400)
         return pickup_rpc({**body,'id':str(ident)})
 
-    def intake_rpc(payload, attachments=False):
+    def intake_mode():
+        mode=request.args.get('mode','test')
+        if mode not in ('test','live'):raise failure('INVALID_REQUEST',400)
+        return mode
+
+    def intake_gate():
         rec,me=session()
         if not enabled:raise failure('CUSTOMERS_NOT_ENABLED',409)
         if not allowed(me,'jobs',{'op':'get'}):raise failure('ACCESS_DENIED',403)
-        endpoint='custom_u_intake_attachments_166' if attachments else 'custom_u_intake_166'
-        result=parse(provider.call('/rest/v1/rpc/'+endpoint,rec['token'],{'payload':payload},limit=8*1024*1024 if attachments else 1024*1024))
+        return rec,me
+
+    def intake_check(rec,me):
+        after=provider.access(rec['token'])
+        if after.get('user_id')!=me.get('user_id') or after.get('role')!=me.get('role') or not allowed(after,'jobs',{'op':'get'}):
+            raise failure('ACCESS_DENIED',403)
+
+    def intake_rpc(payload, rec, me, *, object_store=False):
+        endpoint='custom_u_intake_objects_167' if object_store else 'custom_u_intake_166'
+        result=parse(provider.call('/rest/v1/rpc/'+endpoint,rec['token'],{'payload':{**payload,'mode':intake_mode()}},limit=1024*1024))
         if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
         if result.get('error'):
             code=result['error']
-            raise failure(code,{'ACCESS_DENIED':403,'NOT_FOUND':404,'VERSION_CONFLICT':409}.get(code,400))
-        after=provider.access(rec['token'])
-        if after.get('user_id')!=me.get('user_id') or not allowed(after,'jobs',{'op':'get'}):raise failure('ACCESS_DENIED',403)
-        if attachments and payload['op']=='download':
-            filename=result.get('name','')
-            if not isinstance(filename,str) or not filename or re.search(r'[\x00-\x1f/\\]',filename):
-                raise failure('INVALID_PROVIDER_RESPONSE')
-            try: raw=base64.b64decode(result['content'].replace('\n',''),validate=True)
-            except (KeyError, ValueError, AttributeError): raise failure('INVALID_PROVIDER_RESPONSE')
-            if not 1<=len(raw)<=5*1024*1024:raise failure('INVALID_PROVIDER_RESPONSE')
-            response=send_file(io.BytesIO(raw),mimetype='application/octet-stream',as_attachment=True,download_name=filename,max_age=0)
-            response.headers['X-Content-Type-Options']='nosniff'
-        else:response=jsonify(result)
-        response.headers['Cache-Control']='private, no-store'
-        return response
+            raise failure(code,{'ACCESS_DENIED':403,'NOT_FOUND':404,'VERSION_CONFLICT':409,'LIVE_INTAKE_DISABLED':409}.get(code,400))
+        intake_check(rec,me)
+        return result
+
+    def intake_json(result):
+        response=jsonify(result);response.headers['Cache-Control']='private, no-store';return response
+
+    def intake_blob_manifest(ident,attachment_id,f):
+        b='custom-u-intake-'+intake_mode()+'-167'
+        path=str(ident)+'/'+str(attachment_id)
+        if not isinstance(f,dict) or f.get('bucket')!=b or f.get('object_path')!=path or f.get('request_id')!=str(ident) or f.get('id')!=str(attachment_id):
+            raise failure('INVALID_PROVIDER_RESPONSE')
+        return b,path
+
+    def intake_verify(raw,f):
+        if len(raw)!=f.get('size_bytes') or hashlib.sha256(raw).hexdigest()!=f.get('sha256'):
+            raise failure('FILE_INTEGRITY_FAILED',409)
 
     @app.get('/jobs/requests')
     def request_intake_page():
@@ -94,49 +110,73 @@ def install(app,provider,session,enabled,root,failure):
 
     @app.get('/api/jobs/requests')
     def request_intake_read():
-        return intake_rpc({'op':'list'})
+        return intake_json(intake_rpc({'op':'list'},*intake_gate()))
 
     @app.get('/api/jobs/requests/<uuid:ident>')
     def request_intake_detail(ident):
-        return intake_rpc({'op':'get','id':str(ident)})
+        return intake_json(intake_rpc({'op':'get','id':str(ident)},*intake_gate()))
 
     @app.post('/api/jobs/requests')
     def request_intake_action():
         request.max_content_length=28000
         body=request.get_json()
-        if not isinstance(body,dict) or body.get('op') not in ('save','submit','route','needs_info','accept','complete','cancel','link_job','reopen'):
+        if not isinstance(body,dict) or 'mode' in body or body.get('op') not in ('save','submit','route','needs_info','accept','complete','cancel','link_job','reopen'):
             raise failure('INVALID_REQUEST',400)
-        return intake_rpc(body)
-
+        return intake_json(intake_rpc(body,*intake_gate()))
 
     @app.get('/api/jobs/requests/<uuid:ident>/attachments')
     def intake_attachments_list(ident):
-        return intake_rpc({'op':'list','id':str(ident)},attachments=True)
+        return intake_json(intake_rpc({'op':'list','id':str(ident)},*intake_gate(),object_store=True))
 
     @app.get('/api/jobs/requests/<uuid:ident>/attachments/<uuid:attachment_id>')
     def intake_attachments_download(ident,attachment_id):
-        return intake_rpc({'op':'download','id':str(ident),'attachment_id':str(attachment_id)},attachments=True)
+        rec,me=intake_gate()
+        payload={'op':'download','id':str(ident),'attachment_id':str(attachment_id)}
+        f=intake_rpc(payload,rec,me,object_store=True).get('data')
+        bucket,path=intake_blob_manifest(ident,attachment_id,f)
+        raw=provider.artwork_blob(path,rec['token'],bucket=bucket)
+        intake_verify(raw,f)
+        again=intake_rpc(payload,rec,me,object_store=True).get('data')
+        if f!=again:raise failure('ACCESS_DENIED',403)
+        nm=f.get('name','')
+        if not isinstance(nm,str) or not 1<=len(nm)<=160 or re.search(r'[\x00-\x1f/\\]',nm):raise failure('INVALID_PROVIDER_RESPONSE')
+        if not valid_live_attachment(nm,raw):raise failure('INVALID_ATTACHMENT_CONTENT',409)
+        response=send_file(io.BytesIO(raw),mimetype='application/octet-stream',as_attachment=True,download_name=nm,max_age=0)
+        response.headers['X-Content-Type-Options']='nosniff';response.headers['Cache-Control']='private, no-store'
+        return response
 
     @app.post('/api/jobs/requests/<uuid:ident>/attachments')
     def intake_attachments_add(ident):
-        _,me=session()
-        if not enabled or not allowed(me,'jobs',{'op':'get'}):raise failure('ACCESS_DENIED',403)
-        request.max_content_length=5*1024*1024+65536
-        if request.mimetype=='multipart/form-data':
-            f=request.files.get('file')
-            if f is None or len(request.files)!=1 or len(request.files.getlist('file'))!=1 or set(request.form)!={'attachment_id'}:
-                raise failure('INVALID_ATTACHMENT',400)
-            nm=f.filename or ''
-            if not 1<=len(nm)<=160 or re.search(r'[\x00-\x1f/\\]',nm):
-                raise failure('INVALID_ATTACHMENT',400)
-            raw=f.stream.read(5*1024*1024+1)
-            if not 1<=len(raw)<=5*1024*1024:raise failure('ATTACHMENT_TOO_LARGE',413)
-            payload={'op':'add_file','attachment_id':request.form['attachment_id'],'name':nm,'content':base64.b64encode(raw).decode('ascii')}
-        elif request.is_json:
-            request.max_content_length=4000
-            body=request.get_json()
-            if not isinstance(body,dict) or set(body)!={'attachment_id','name','url'}:
-                raise failure('INVALID_ATTACHMENT',400)
-            payload={'op':'add_link',**body}
-        else:raise failure('INVALID_ATTACHMENT',400)
-        return intake_rpc({**payload,'id':str(ident)},attachments=True)
+        rec,me=intake_gate()
+        request.max_content_length=7000000
+        if not request.is_json:raise failure('INVALID_ATTACHMENT',400)
+        body=request.get_json()
+        if not isinstance(body,dict):raise failure('INVALID_ATTACHMENT',400)
+        if set(body)=={'attachment_id','name','url'}:
+            payload={'op':'add_link',**body,'id':str(ident)}
+            return intake_json(intake_rpc(payload,rec,me,object_store=True))
+        if set(body)!={'attachment_id','name','content'}:raise failure('INVALID_ATTACHMENT',400)
+        nm=body['name'];encoded=body['content'];attachment_id=body['attachment_id']
+        if not isinstance(nm,str) or not 1<=len(nm)<=160 or re.search(r'[\x00-\x1f/\\]',nm):raise failure('INVALID_ATTACHMENT',400)
+        if not isinstance(attachment_id,str) or not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}',attachment_id):
+            raise failure('INVALID_ATTACHMENT',400)
+        if not isinstance(encoded,str) or not 1<=len(encoded)<=6990508:raise failure('ATTACHMENT_TOO_LARGE',413)
+        try: raw=base64.b64decode(encoded,validate=True)
+        except (ValueError,TypeError):raise failure('INVALID_ATTACHMENT',400)
+        if not 1<=len(raw)<=5*1024*1024:raise failure('ATTACHMENT_TOO_LARGE',413)
+        if not valid_live_attachment(nm,raw):raise failure('INVALID_ATTACHMENT_CONTENT',400)
+        key={'id':str(ident),'attachment_id':attachment_id}
+        f=intake_rpc({'op':'reserve',**key,'name':nm,'size':len(raw),'sha256':hashlib.sha256(raw).hexdigest()},rec,me,object_store=True).get('data')
+        bucket,path=intake_blob_manifest(ident,attachment_id,f)
+        upload_error=None
+        if f.get('state')!='stored':
+            try:provider.artwork_blob(path,rec['token'],raw,bucket=bucket)
+            except failure as e:
+                if e.code not in ('ARTWORK_OBJECT_EXISTS','ARTWORK_UPLOAD_UNCERTAIN','PROVIDER_UNAVAILABLE'):raise
+                upload_error=e
+        try:saved=provider.artwork_blob(path,rec['token'],bucket=bucket)
+        except failure:
+            if upload_error:raise upload_error from None
+            raise
+        intake_verify(saved,f)
+        return intake_json(intake_rpc({'op':'store',**key},rec,me,object_store=True))
