@@ -37,5 +37,5 @@ let printed=false;w.print=()=>{printed=true;};
 assert.ok(btn('Print request'));await new Promise(r=>setTimeout(r,0));btn('Print request').click();await wait(()=>printed);
 assert.match(df.querySelector('#print-sheet').textContent,/Graphic request/);
 assert.doesNotMatch(df.querySelector('#print-sheet').textContent,/125/);
-assert.ok(btn('Attach document'));assert.ok(btn('Attach link'));assert.ok(btn('Assign owner'));assert.ok(btn('Link TEST job'));assert.ok(!btn('Mark request complete'));
+assert.ok(btn('Attach selected files'));assert.ok(btn('Attach link'));assert.ok(btn('Assign owner'));assert.ok(btn('Link TEST job'));assert.ok(!btn('Mark request complete'));
 p.window.close();console.log('PASS: real intake entry point, both form layouts, save/submit and coordinator controls; no markup injection.');
