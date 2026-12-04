@@ -57,6 +57,7 @@ assert.equal((await att({...link,attachment_id:id(503),url:'javascript:alert(1)'
 assert.equal((await att({...file,attachment_id:id(504),name:'bad.html'})).error,'INVALID_ATTACHMENT');
 assert.equal((await att({...file,attachment_id:id(504),name:'../bad.pdf'})).error,'INVALID_ATTACHMENT');
 let found=await att({op:'list',id:req});assert.equal(found.items.length,2);assert.equal('content' in found.items[0],false);
+assert.deepEqual(await att({...file,attachment_id:id(509),name:'Sample clip.mp4'}),{saved:true});
 found=await att({op:'download',id:req,attachment_id:id(501)});assert.equal(found.content,file.content);
 await as(6,'graphic');assert.equal((await att({op:'download',id:req,attachment_id:id(501)})).error,'NOT_FOUND');
 await as(2,'requester');const event=id(108);
