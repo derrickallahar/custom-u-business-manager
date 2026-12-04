@@ -1,0 +1,126 @@
+import base64
+import hashlib
+import hmac
+import io
+import json
+import os
+import threading
+import unittest
+from unittest.mock import patch
+from pypdf import PdfReader
+from email_delivery import Settings
+from payment_receipt_mail import ENDPOINT, Runner, email_body
+from production_app import create_app
+
+ACCOUNT='16500000-0000-4000-8000-000000000001'
+PAYMENT='16500000-0000-4000-8000-000000000002'
+INVOICE='16500000-0000-4000-8000-000000000003'
+ORIGIN='https://receipt.example.invalid'
+ENV={'RESEND_API_KEY':'re_never_use_fixture','CUSTOMU_EMAIL_SIGNING_SECRET':'a'*64,'CUSTOMU_EMAIL_TEST_MODE':'0'}
+ROW={'id':PAYMENT,'recipient':'billing@example.invalid','staff_email':'bookkeeping@example.invalid','number':'CU-R-00000023',
+     'invoice_number':'1449','customer':'Example Customer','amount_cents':120050,'balance_cents':23620,
+     'payment_date':'2026-12-03','method':'bank_transfer','note':'Internal note never included','reference':'Internal reference never included'}
+
+class Provider:
+    def __init__(self):
+        self.pay=None;self.state=None;self.queued=threading.Event();self.lock=threading.Lock()
+        self.reversed=False;self.sig_problem=False
+    def login(self,*args):return {'access_token':'admin-fixture','expires_in':3600}
+    def access(self,*args):return {'user_id':ACCOUNT,'email':'bookkeeping@example.invalid','role':'admin','permissions':{}}
+    def call(self,path,token,body,limit=0):
+        payload=body['payload']
+        if path==ENDPOINT and 'message' in payload:
+            message=payload['message']
+            expected=hmac.new(bytes.fromhex(ENV['CUSTOMU_EMAIL_SIGNING_SECRET']),('payment-receipt165\n'+message).encode(),hashlib.sha256).hexdigest()
+            assert hmac.compare_digest(expected,payload['signature'])
+            env=json.loads(message);assert env['live'] is True
+            payload=env['command'];assert env['actor']==(ACCOUNT if payload['op']=='record' else None)
+        elif path!=ENDPOINT and not path.endswith('custom_u_payments_099'):
+            raise AssertionError(path)
+        elif path==ENDPOINT:
+            assert payload['op']=='invoice'
+        with self.lock:
+            action=payload['op']
+            if action=='record':
+                if path==ENDPOINT and self.sig_problem:return b'{"error":"RECEIPT_AUTH_REQUIRED"}'
+                existing=self.pay is not None
+                self.pay={'id':PAYMENT,'is_test':False,'details':{},'status':'recorded'}
+                r={'payment':self.pay,'summary':{'balance_cents':23620},'existing':existing}
+                if path==ENDPOINT:
+                    if not existing:self.state='queued'
+                    r['receipt_email_state']=self.state
+            elif action=='claim':
+                if self.state=='queued':
+                    assert self.pay
+                    self.state='attempting';r={'delivery':ROW}
+                else:r={'delivery':None}
+            elif action=='check':r={'allowed':not self.reversed}
+            elif action=='settle':
+                self.state=payload['state'];r={'settled':True};self.queued.set()
+            elif action=='invoice':
+                r={'invoice':{'is_test':False,'quote_snapshot':{'customer_snapshot':{'email':'customer@example.invalid'},'contact_snapshot':{'email':'billing@example.invalid'}}},
+                    'receipt_email_states':{PAYMENT:self.state} if self.state else {}}
+            else:raise AssertionError(action)
+            return json.dumps(r).encode()
+
+class Transport:
+    def __init__(self,state='accepted'):
+        self.sent=[];self.state=state
+    def _post(self,body,key,timeout):
+        self.sent.append((body,key))
+        return self.state,'fictional-provider' if self.state=='accepted' else None,None
+
+class Receipts(unittest.TestCase):
+    def setup_app(self,test=False):
+        p=Provider();t=Transport()
+        with patch.dict(os.environ,{**ENV,'CUSTOMU_EMAIL_TEST_MODE':'1' if test else '0'}):
+            app=create_app(p,ORIGIN,'',True,enforce_devices=False)
+        app.extensions['payment_receipt_transport']=t
+        c=app.test_client()
+        self.assertEqual(c.post('/api/login',json={'email':'bookkeeping@example.invalid','password':'fixture'},base_url=ORIGIN,headers={'Origin':ORIGIN}).status_code,200)
+        return p,t,c
+
+    def post(self,c):
+        return c.post('/api/payments/save',json={'op':'record','id':PAYMENT,'invoice_id':INVOICE},base_url=ORIGIN,headers={'Origin':ORIGIN})
+
+    def test_record_dispatches_once_and_handles_repeat(self):
+        p,t,c=self.setup_app()
+        preview=c.get('/api/payments/invoice/'+INVOICE,base_url=ORIGIN)
+        self.assertEqual(preview.json['receipt_email_to'],'billing@example.invalid')
+        self.assertEqual(t.sent,[])
+        recorded=self.post(c)
+        self.assertEqual(recorded.status_code,200);self.assertEqual(recorded.json['receipt_email_state'],'queued')
+        self.assertTrue(p.queued.wait(3));self.assertEqual(len(t.sent),1)
+        self.assertEqual(t.sent[0][1],'customu-payment-receipt-165/'+PAYMENT)
+        self.assertEqual(self.post(c).json['receipt_email_state'],'accepted')
+        self.assertEqual(len(t.sent),1)
+        self.assertEqual(c.get('/api/payments/invoice/'+INVOICE,base_url=ORIGIN).json['receipt_email_states'][PAYMENT],'accepted')
+
+    def test_test_mode_or_bad_signing_configuration_does_not_block_record(self):
+        for test in [True,False]:
+            p,t,c=self.setup_app(test);p.sig_problem=True
+            self.assertEqual(self.post(c).json['receipt_email_state'],'unavailable')
+            self.assertIsNotNone(p.pay);self.assertEqual(t.sent,[])
+
+    def test_worker_keeps_uncertain_delivery_from_retrying_and_honors_reversal(self):
+        with patch.dict(os.environ,ENV):s=Settings()
+        for state,rev,expect in [('uncertain',False,'uncertain'),('accepted',True,'cancelled')]:
+            p=Provider();p.pay={'id':PAYMENT};p.state='queued';p.reversed=rev;t=Transport(state)
+            run=Runner(p,s,t)
+            self.assertEqual(run.dispatch(payment_id=PAYMENT),1)
+            self.assertEqual(p.state,expect)
+            self.assertEqual(run.dispatch(payment_id=PAYMENT),0)
+            self.assertEqual(len(t.sent),0 if rev else 1)
+
+    def test_customer_pdf_and_email_content(self):
+        with patch.dict(os.environ,ENV):s=Settings()
+        result=email_body(ROW,s)
+        self.assertEqual(result['to'],['billing@example.invalid'])
+        self.assertEqual(result['reply_to'],'bookkeeping@example.invalid')
+        b=base64.b64decode(result['attachments'][0]['content'],validate=True)
+        text=PdfReader(io.BytesIO(b)).pages[0].extract_text()+result['text']
+        for expected in ['CU-R-00000023','1449','2026-12-03','BSD 1,200.50','BSD 236.20','Bank transfer']:
+            self.assertIn(expected,text)
+        self.assertNotIn('Internal',text)
+
+if __name__=='__main__':unittest.main()
