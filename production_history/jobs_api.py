@@ -57,3 +57,43 @@ def install(app,provider,session,enabled,root,failure):
         if not isinstance(body,dict) or set(body)-{'op','recipient','note','confirm'} or body.get('op') not in ('configure','remove','collect'):
             raise failure('INVALID_REQUEST',400)
         return pickup_rpc({**body,'id':str(ident)})
+
+    def intake_rpc(payload):
+        rec,me=session()
+        if not enabled:raise failure('CUSTOMERS_NOT_ENABLED',409)
+        if not allowed(me,'jobs',{'op':'get'}):raise failure('ACCESS_DENIED',403)
+        result=parse(provider.call('/rest/v1/rpc/custom_u_intake_166',rec['token'],{'payload':payload},limit=1024*1024))
+        if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
+        if result.get('error'):
+            code=result['error']
+            raise failure(code,{'ACCESS_DENIED':403,'NOT_FOUND':404,'VERSION_CONFLICT':409}.get(code,400))
+        after=provider.access(rec['token'])
+        if after.get('user_id')!=me.get('user_id') or not allowed(after,'jobs',{'op':'get'}):raise failure('ACCESS_DENIED',403)
+        response=jsonify(result)
+        response.headers['Cache-Control']='private, no-store'
+        return response
+
+    @app.get('/jobs/requests')
+    def request_intake_page():
+        return app.response_class((root/'static/intake_requests.html').read_bytes(),mimetype='text/html')
+
+    @app.get('/intake-requests.js')
+    def request_intake_script():
+        return app.response_class((root/'static/intake_requests.js').read_bytes(),mimetype='text/javascript')
+
+    @app.get('/api/jobs/requests')
+    def request_intake_read():
+        return intake_rpc({'op':'list'})
+
+    @app.get('/api/jobs/requests/<uuid:ident>')
+    def request_intake_detail(ident):
+        return intake_rpc({'op':'get','id':str(ident)})
+
+    @app.post('/api/jobs/requests')
+    def request_intake_action():
+        request.max_content_length=28000
+        body=request.get_json()
+        if not isinstance(body,dict) or body.get('op') not in ('save','submit','route','needs_info','accept','complete','cancel','link_job'):
+            raise failure('INVALID_REQUEST',400)
+        return intake_rpc(body)
+
