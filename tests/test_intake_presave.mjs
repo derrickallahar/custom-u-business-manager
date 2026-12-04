@@ -19,9 +19,8 @@ for(const [route,kind] of [['New production work order','work_order'],['New grap
    if(opt.method==='GET')return reply(200,{can_add:true,items:files});
    attachmentPosts++;
    if(opt.body instanceof w.FormData){
-    const f=opt.body.get('file'),id=opt.body.get('attachment_id');assert.equal(f.name,'Sample.pdf');
-    if(!retryId){retryId=id;return reply(503,{error:'TEMPORARY'});}
-    assert.equal(id,retryId);files.push({id,kind:'file',name:f.name,size:f.size});
+    const f=opt.body.get('file'),id=opt.body.get('attachment_id');if(f.name==='Sample.pdf'){if(!retryId){retryId=id;return reply(503,{error:'TEMPORARY'});}assert.equal(id,retryId);}
+    files.push({id,kind:'file',name:f.name,size:f.size});
    }else{const p=JSON.parse(opt.body);files.push({id:p.attachment_id,kind:'link',name:p.name,url:p.url});}
    return reply(200,{saved:true});
   }
@@ -30,18 +29,23 @@ for(const [route,kind] of [['New production work order','work_order'],['New grap
  w.eval(js);await wait(()=>btn(route));btn(route).click();await wait(()=>d.querySelector('#request-attachments input[type=file]'));
  assert.match(d.querySelector('#request-attachments').textContent,/Nothing uploads until you save/);
  const file=d.querySelector('input[type=file]');
- Object.defineProperty(file,'files',{value:[new w.File(['SAMPLE'],'Sample.pdf',{type:'application/pdf'})]});
+ Object.defineProperty(file,'files',{value:[new w.File(['SAMPLE'],'Sample.pdf'),new w.File(['SAMPLE'],'Logo.png'),new w.File(['SAMPLE'],'Layout.jpg'),new w.File(['SAMPLE'],'Clip.mp4')]});
  file.dispatchEvent(new w.Event('change',{bubbles:true}));
  d.querySelector('[aria-label="Link label"]').value='Reference';
  d.querySelector('[aria-label="HTTPS link"]').value='https://example.invalid/design';
  assert.equal(attachmentPosts,0);assert.equal(saveCount,0);
  const form=d.querySelector('#intake-form');form.elements.title.value='Sample draft';
  form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
- await wait(()=>btn('Retry pending attachments'));assert.equal(saveCount,1);assert.equal(files.length,1);
+ await wait(()=>btn('Retry pending attachments'));assert.equal(saveCount,1);assert.equal(files.length,4);
  assert.match(d.querySelector('#request-attachments').textContent,/Sample.pdf \(pending\)/);
  await new Promise(r=>setTimeout(r,5));btn('Retry pending attachments').click();
- await wait(()=>!btn('Retry pending attachments'));assert.equal(saveCount,1);assert.equal(files.length,2);
- assert.equal(attachmentPosts,3);
+ await wait(()=>!btn('Retry pending attachments'));assert.equal(saveCount,1);assert.equal(files.length,5);
+ assert.equal(attachmentPosts,6);
+ const existing=d.querySelector('#request-attachments input[type=file]');assert.equal(existing.multiple,true);
+ Object.defineProperty(existing,'files',{value:[new w.File(['SAMPLE'],'Map.png'),new w.File(['SAMPLE'],'Back.jpg')]});
+ await new Promise(r=>setTimeout(r,5));btn('Attach selected files').click();await wait(()=>files.length===7);
+ assert.equal(saveCount,1);assert.equal(attachmentPosts,8);
+ assert.deepEqual(files.map(f=>f.name).sort(),['Back.jpg','Clip.mp4','Layout.jpg','Logo.png','Map.png','Reference','Sample.pdf']);
  w.close();
 }
-console.log('PASS: all three new forms show file and link controls; nothing uploads before save; failed attachments retry without creating a second draft.');
+console.log('PASS: all three accept multi-image and mixed-media selection before and after save; failed uploads retry individually.');
