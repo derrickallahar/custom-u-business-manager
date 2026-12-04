@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Custom U · Mileage Claims</title>
+<style>
+:root{color:#252525;font:16px system-ui}*{box-sizing:border-box}body{margin:0;background:#f6f5f2}main{max-width:1000px;margin:auto;padding:22px}.nav{display:flex;justify-content:space-between;gap:16px;align-items:center}a{color:#9e1827}h1{margin:.6em 0 .2em}.card{background:#fff;border:1px solid #ddd8d3;border-radius:12px;padding:20px;margin:18px 0}.eyebrow{color:#9e1827;font-weight:750;letter-spacing:.08em}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}label{display:block;font-weight:600;margin:8px 0}input,select,textarea,button{font:inherit}input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:5px;padding:8px;border:1px solid #b9b6b3;border-radius:5px}button{padding:8px 14px;background:#9e1827;color:#fff;border:0;border-radius:6px;cursor:pointer;margin:8px 8px 0 0}button:disabled{opacity:.5;cursor:wait}.secondary{background:#333}#notice{font-weight:600;padding:10px;background:#edeae5;border-radius:8px}.details{white-space:pre-wrap}figure{margin:0}figure img{width:100%;height:240px;object-fit:contain;background:#eee;border-radius:6px}figcaption{margin:8px 0}.meta{color:#57534e}#voucher{display:none}@media print{body{background:white}body.voucher main{display:none}body.voucher #voucher{display:block;color:black;max-width:7.5in;margin:auto;padding:12pt}#voucher .signature{padding:2em 0 0}}
+</style></head><body><main>
+<nav class="nav"><a href="/hr">Back to HR &amp; Time Clock</a><span id="mode" class="eyebrow"></span></nav>
+<h1>Mileage Claims</h1><p>Submit fuel-only reimbursement claims for approved work trips. Exclude ordinary commuting and personal detours.</p>
+<p id="notice" role="status" aria-live="polite">Checking access…</p>
+<section id="workflow" hidden>
+<section class="card"><h2>Submit a work trip</h2><p>Take both odometer photos while parked. Enter exactly what the odometer shows. Use its displayed unit for both readings.</p><p id="edit-banner" aria-live="polite"></p>
+<form id="trip-form"><div class="grid">
+<label>Trip date <input type="date" name="trip" required></label>
+<label>Approved vehicle <select name="vehicle" required></select></label>
+<label>Odometer unit <select name="unit"><option value="mi">Miles</option><option value="km">Kilometers</option></select></label>
+<label>Opening odometer <input name="opening" inputmode="decimal" required></label>
+<label>Closing odometer <input name="closing" inputmode="decimal" required></label>
+<label>Personal distance to exclude (same unit) <input name="excluded" value="0" inputmode="decimal" required></label>
+<label>Opening odometer photo <input type="file" name="opening_photo" accept="image/jpeg,image/png,image/webp" required></label>
+<label>Closing odometer photo <input type="file" name="closing_photo" accept="image/jpeg,image/png,image/webp" required></label>
+</div><label>Business purpose or job reference <textarea name="purpose" rows="2" minlength="3" maxlength="400" required></textarea></label>
+<button type="submit">Submit claim</button><button type="button" id="new-claim" class="secondary">Clear form</button></form></section>
+<details class="card" id="setup" hidden><summary>Administrator setup: vehicles and verified fuel prices</summary><div class="grid">
+<form id="vehicle-form"><label>Employee <select name="employee" required></select></label><label>Vehicle label <input name="name" maxlength="80" required></label>
+<label>Fuel <select name="fuel"><option value="gasoline">Gasoline</option><option value="diesel">Diesel</option></select></label>
+<label>Approved miles per US gallon <input type="number" name="mpg" min="5" max="150" step=".0001" required></label><button>Add vehicle</button></form>
+<form id="price-form"><label>Verified price date <input type="date" name="effective" required></label><label>Fuel <select name="fuel"><option value="gasoline">Gasoline</option><option value="diesel">Diesel</option></select></label>
+<label>Price per US gallon (B$) <input type="number" name="price" min=".01" max="30" step=".0001" required></label>
+<label>Nassau pump receipt or posted-price reference <input name="source" minlength="3" maxlength="200" required></label><button>Add price</button></form></div></details>
+<section class="card"><h2>Claims</h2><div id="claims"></div></section>
+<section class="card" id="detail" hidden>
+<h2>Claim details</h2><p id="summary" class="details"></p>
+<div class="grid"><figure><img id="opening" alt="Opening odometer evidence"><figcaption id="opening-caption"></figcaption></figure><figure><img id="closing" alt="Closing odometer evidence"><figcaption id="closing-caption"></figcaption></figure></div>
+<p id="history" class="meta"></p><button id="edit" hidden>Correct and resubmit</button>
+<form id="review" hidden>
+<label><input name="opening_verified" type="checkbox"> Opening image matches the typed reading</label>
+<label><input name="closing_verified" type="checkbox"> Closing image matches the typed reading</label>
+<label>Review note (required when returning) <textarea name="note" rows="2" maxlength="500"></textarea></label>
+<button id="approve" type="submit" value="approved" disabled>Approve claim</button><button class="secondary" type="submit" value="returned">Return for correction</button></form>
+<div id="settle" hidden>
+<h3>Reimbursement method</h3><p id="settle-state"></p>
+<button id="choose-cash">Cash</button><button id="print-cash" hidden>Print cash voucher</button>
+<form id="cash-confirm" hidden>
+<label>Date cash was paid <input name="paid_on" type="date" required></label>
+<label>Signed receipt / ledger reference <input name="signed_receipt_ref" minlength="3" maxlength="160" required></label>
+<label><input type="checkbox" name="receipt_confirmed" required> Cash was handed over and a signed receipt is on file</label>
+<button>Record cash paid</button></form>
+<form id="payroll" hidden><label>Open pay run <select name="run" required></select></label><button>Link to draft pay run</button></form>
+<form id="cancel-method" hidden><label>Reason for removing the payment method <input name="note" minlength="3" maxlength="500" required></label><button class="secondary">Remove pending payment method</button></form>
+</div></section></section></main>
+<section id="voucher"><strong>CUSTOM U</strong><h1>Cash reimbursement voucher</h1><p id="voucher-lines" class="details"></p>
+<p>I acknowledge that I received the cash amount above for this approved work trip.</p>
+<p class="signature">Employee signature: ____________________________ Date: ______________</p>
+<p class="signature">Cash issued by: _______________________________ Date: ______________</p>
+<p>Ledger / signed receipt reference: _____________________________________</p>
+<p>Keep this signed voucher with the claim. Do not add the same claim to payroll.</p></section>
+<script src="/mileage-168.js" defer></script></body></html>
