@@ -1,16 +1,20 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
+const params=new URLSearchParams(location.search);
+const isLive=params.get('mode')==='live';
+const mode=isLive?'live':'test';
+const modeURL=path=>path+(path.includes('?')?'&':'?')+'mode='+mode;
 const n=(tag,txt,cls)=>{const el=document.createElement(tag);if(txt!==undefined)el.textContent=txt;if(cls)el.className=cls;return el;};
 const names={work_order:'Production work order',graphic_request:'Graphic request',event_order:'Event work order'};
 const states={draft:'Draft',submitted:'Submitted',needs_info:'Needs information',accepted:'Accepted',completed:'Completed',cancelled:'Cancelled'};
 const types={work_order:{printing:'Printing',weeding:'Weeding',lamination:'Lamination',application:'Application',installation:'Installation',dtf:'DTF or heat transfer',specialty:'Wrap or specialty project'},graphic_request:{writing:'Writing or editing',design:'Graphic or web design',photography:'Photography',illustration:'Illustration'},event_order:{event_setup:'Setup / installation',event_branding:'Event graphics / branding',event_staffing:'Event staffing',event_breakdown:'Breakdown',event_delivery:'Delivery / transport'}};
 const provided={copy:'Text/copy',artwork:'Graphic elements',photography:'Photography',samples:'Materials or references'};
-const errors={EVENT_DETAILS_REQUIRED:'Enter the event location, date and start time before submitting.',EVENT_TEAMS_REQUIRED:'Record dispatch and breakdown leads and a packing list before accepting the event.',INVALID_ATTACHMENT:'Use a supported document or image, or a valid HTTPS link.',ATTACHMENT_TOO_LARGE:'Choose a non-empty supported file up to 5 MiB.',ATTACHMENT_LIMIT:'The request already has 12 attachments or links.',ATTACHMENT_EXISTS:'This attachment may have saved already. Reopen the request to check.',INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Select an active account.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
+const errors={LIVE_INTAKE_DISABLED:'Live Work Orders are not enabled. Use the TEST queue with fictional information.',PRIVATE_STORAGE_REQUIRED:'The request file store is not available. Ask your administrator before uploading.',INVALID_ATTACHMENT_CONTENT:'This file does not match a supported format. Re-export it or use a permissioned link.',FILE_INTEGRITY_FAILED:'The saved file could not be verified. Retry the same attachment.',LIVE_JOB_REQUIRED:'Choose an existing LIVE job, not a TEST job.',CLIENT_MATCH_UNVERIFIED:'The live job’s customer could not be matched to a unique customer record. Ask the office to verify the client before linking.',EVENT_DETAILS_REQUIRED:'Enter the event location, date and start time before submitting.',EVENT_TEAMS_REQUIRED:'Record dispatch and breakdown leads and a packing list before accepting the event.',INVALID_ATTACHMENT:'Use a supported document or image, or a valid HTTPS link.',ATTACHMENT_TOO_LARGE:'Choose a non-empty supported file up to 5 MiB.',ATTACHMENT_LIMIT:'The request already has 12 attachments or links.',ATTACHMENT_EXISTS:'This attachment may have saved already. Reopen the request to check.',INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Select an active account.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
 let me,queue,current,busy=false,dirty=false,filter='',pendingAttachments=[];
 function say(s,error=false){$('status').textContent=s;$('status').classList.toggle('error',error);}
 async function api(url,body){
  let response;
- try {response=await fetch(url,{method:body?'POST':'GET',headers:body&&!(body instanceof FormData)?{'Content-Type':'application/json'}:undefined,body:body instanceof FormData?body:body?JSON.stringify(body):undefined,credentials:'same-origin',cache:'no-store'});}
+ try {response=await fetch(url.startsWith('/api/jobs/requests')?modeURL(url):url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,credentials:'same-origin',cache:'no-store'});}
  catch {throw Error('Could not confirm the request. Reopen the queue before retrying.');}
  if(response.status===401){$('workspace').hidden=true;$('detail').replaceChildren();throw Error('Sign in to Business Manager to continue.');}
  let r;try{r=await response.json();}catch{throw Error('Unexpected response. The last operation was not confirmed.');}
@@ -22,7 +26,7 @@ function button(label,fn,primary=false){const b=n('button',label,primary?'primar
 function time(iso){return new Intl.DateTimeFormat('en-US',{timeZone:'America/Nassau',dateStyle:'medium',timeStyle:'short'}).format(new Date(iso));}
 function staff(id){return queue.staff.find(s=>s.id===id)?.label||(id===me.user_id?(me.full_name||me.email):id?'Assigned staff':'Unassigned');}
 function leave(){return !(dirty||pendingAttachments.length)||window.confirm('Discard unsaved request changes and any pending attachments?');}
-function detailLink(job){const a=n('a','Open '+job.number);a.href='/jobs?id='+encodeURIComponent(job.id)+'&mode=test';return a;}
+function detailLink(job){const a=n('a','Open '+job.number);a.href='/jobs?id='+encodeURIComponent(job.id)+'&mode='+mode;return a;}
 function drawQueue(){
  const root=$('queue'),entry=$('create');root.replaceChildren();entry.replaceChildren();if(queue.own_create)entry.append(button('New production work order',()=>start('work_order'),true),button('New event work order',()=>start('event_order'),true));if(queue.graphic_create)entry.append(button('New graphic request',()=>start('graphic_request'),true));
  const filters=n('label','Filter by type or status');const select=n('select');
@@ -61,8 +65,8 @@ function checks(form,key,title,choices,list){
 }
 function safeLink(value){try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&!u.port?u.href:null;}catch{return null;}}
 function attachmentsPath(id){return '/api/jobs/requests/'+encodeURIComponent(id)+'/attachments';}
-const fileExtensions=/\.(pdf|docx?|xlsx?|csv|txt|png|jpe?g|webp|gif|tiff?|mp4|mov|mp3|wav)$/i;
-const acceptedFiles='.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp,.gif,.tif,.tiff,.mp4,.mov,.mp3,.wav';
+const fileExtensions=/\.(pdf|docx|xlsx|csv|txt|png|jpe?g|webp|gif|tiff?|mp4|mov|mp3|wav)$/i;
+const acceptedFiles='.pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp,.gif,.tif,.tiff,.mp4,.mov,.mp3,.wav';
 function queueFileBatch(files,savedCount=0){
  let added=0,skipped=0;
  for(const f of files){
@@ -74,11 +78,20 @@ function queueFileBatch(files,savedCount=0){
 }
 function batchNote(skipped){return skipped?' '+skipped+' skipped (duplicate, unsupported, too large, or above the 12-item limit).':'';}
 
+function readFileBase64(file){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>{const value=String(reader.result||''),split=value.indexOf(',');if(split<0){reject(Error('Could not read the selected file.'));return;}resolve(value.slice(split+1));};
+  reader.onerror=()=>reject(Error('Could not read the selected file.'));
+  reader.onabort=()=>reject(Error('File reading was interrupted.'));
+  reader.readAsDataURL(file);
+ });
+}
 async function flushPending(id){
  const path=attachmentsPath(id);
  for(const a of pendingAttachments.slice()){
   try{
-   if(a.kind==='file'){const fd=new FormData();fd.append('file',a.file);fd.append('attachment_id',a.id);await api(path,fd);}
+   if(a.kind==='file')await api(path,{attachment_id:a.id,name:a.name,content:await readFileBase64(a.file)});
    else await api(path,{attachment_id:a.id,name:a.name,url:a.url});
    pendingAttachments=pendingAttachments.filter(x=>x.id!==a.id);
   }catch(error){
@@ -118,7 +131,7 @@ function renderNewAttachments(r,box){
   label.value='';url.value='';pendingList(queued);return true;
  };
  label.oninput=url.oninput=()=>{dirty=true;};
- box.append(file,label,url,button('Attach link',async()=>{addLink();}),n('p','Use sample files only in TEST. Select multiple images, documents or short audio/video files. Up to 5 MiB per file and 12 files or links per request in TEST. Use links for bigger media.','muted'));
+ box.append(file,label,url,button('Attach link',async()=>{addLink();}),n('p','Select several images, documents or short clips. Up to 5 MiB per file and 12 files or links. Use permissioned links for bigger media.','muted'));
  r.queueTypedLink=addLink;
 }
 async function renderAssets(r,box){
@@ -128,7 +141,7 @@ async function renderAssets(r,box){
  current.assets=assets.items;
  box.replaceChildren(n('h3','Documents and links'));
  const ul=n('ul',undefined,'attachments');
- for(const item of assets.items){const li=n('li'),href=item.kind==='link'?safeLink(item.url):path+'/'+encodeURIComponent(item.id);
+ for(const item of assets.items){const li=n('li'),href=item.kind==='link'?safeLink(item.url):modeURL(path+'/'+encodeURIComponent(item.id));
   if(href){const a=n('a',item.name);a.href=href;if(item.kind==='link'){a.target='_blank';a.rel='noopener noreferrer';}li.append(a);}else li.textContent=item.name;
   ul.append(li);
  }
@@ -159,7 +172,7 @@ async function renderAssets(r,box){
 function printRecord(){
  if(dirty||pendingAttachments.length){say('Save the request and any pending attachments before printing so the checklist matches the saved record.',true);return;}
  const r=current.data;if(!r.serial)return;
- const d=r.details,dest=$('print-sheet');dest.replaceChildren(n('h1','CUSTOM U | '+names[r.kind]),n('p','TEST • Request '+r.serial+' • '+states[r.status]),n('h2',d.title));
+ const d=r.details,dest=$('print-sheet');dest.replaceChildren(n('h1','CUSTOM U | '+names[r.kind]),n('p',''+mode.toUpperCase()+' • Request '+r.serial+' • '+states[r.status]),n('h2',d.title));
  function line(label,value){if(!value)return;const p=n('p');p.append(n('strong',label+': '),document.createTextNode(value));dest.append(p);}
  line('Client / project',d.client);line('Date needed',d.due_date);line('Owner',staff(r.assignee));if(current.job)line('Job',current.job.number);
  if(r.kind==='event_order'){
@@ -189,7 +202,7 @@ function render(scroll){
  container.hidden=false;container.replaceChildren();
  const head=n('header',undefined,'row spread');head.append(n('h2',names[r.kind]+(r.serial?' '+r.serial:' · New')),n('span',states[r.status],'pill'));container.append(head);
  if(r.serial)container.append(n('p','Owner: '+staff(r.assignee)+(r.created_at?' · Entered '+time(r.created_at)+' Nassau time':'')+(r.completed_at?' · Request completed '+time(r.completed_at)+' Nassau time':''),'muted'));
- if(current.job){const p=n('p','Linked TEST job: ');p.append(detailLink(current.job));container.append(p);}
+ if(current.job){const p=n('p','Linked '+mode.toUpperCase()+' job: ');p.append(detailLink(current.job));container.append(p);}
  if(editable){
   const f=n('form',undefined,'grid');f.id='intake-form';
   field(f,d,'title','Request title',{required:true});field(f,d,'client','Client or internal project name');
@@ -247,7 +260,7 @@ function render(scroll){
    const select=n('select');select.setAttribute('aria-label','Assign request owner');const blank=n('option','Choose owner');blank.value='';select.append(blank);
    for(const person of queue.staff){const o=n('option',person.label);o.value=person.id;select.append(o);}select.value=r.assignee||'';
    controls.append(select,button('Assign owner',async()=>{if(!select.value){say('Choose an active request owner.',true);return;}await safe('route',{assignee:select.value})();}));
-   if(!current.job){const input=n('input');input.placeholder='Existing TEST job number';input.setAttribute('aria-label','Existing TEST job number');controls.append(input,button('Link TEST job',async()=>await safe('link_job',{job_number:input.value.trim()})()));}
+   if(!current.job){const input=n('input');input.placeholder='Existing '+mode.toUpperCase()+' job number';input.setAttribute('aria-label',input.placeholder);controls.append(input,button('Link '+mode.toUpperCase()+' job',async()=>await safe('link_job',{job_number:input.value.trim()})()));}
   }
   const actions=[];
   if((editor||assigned)&&r.status==='submitted'&&r.assignee)controls.append(button('Accept request',safe('accept',{reason:''})));
@@ -262,5 +275,15 @@ function render(scroll){
  if(scroll)container.scrollIntoView?.({block:'start',behavior:'smooth'});
 }
 window.addEventListener('beforeunload',e=>{if(dirty||pendingAttachments.length){e.preventDefault();e.returnValue='';}});
-run(async()=>{const s=await api('/api/session');me=s.me;if(!me)throw Error('Sign in to Business Manager to continue.');$('identity').textContent=me.full_name||me.email||'';await refresh();$('workspace').hidden=false;say('TEST intake is ready.');});
+function modeNav(){
+ const nav=$('intake-mode'),notice=$('intake-notice');nav.replaceChildren();
+ for(const [m,label] of [['test','Practice requests (TEST)'],['live','Work requests (LIVE)']]){
+  if(m==='live'&&!queue?.live_available&&!isLive)continue;
+  const a=n('a',label);a.href='/jobs/requests?mode='+m;if(m===mode)a.setAttribute('aria-current','page');nav.append(a);
+ }
+ if(isLive){notice.replaceChildren(n('strong','LIVE work requests. '),document.createTextNode('This queue is for real work. Linking a request does not change an existing job, proof, billing or notifications.'));}
+}
+run(async()=>{modeNav();const s=await api('/api/session');me=s.me;if(!me)throw Error('Sign in to Business Manager to continue.');$('identity').textContent=me.full_name||me.email||'';await refresh();
+ if(!params.has('mode')&&queue.live_available&&location.hostname==='manager.custom-u.com'){location.replace('/jobs/requests?mode=live');return;}
+ modeNav();$('workspace').hidden=false;say(mode.toUpperCase()+' intake is ready.');});
 })();

@@ -41,14 +41,15 @@ class Supabase:
             if status in (400,401,403):raise Failure('SIGN_IN_OR_ACCESS_REJECTED',401) from None
             raise Failure('PROVIDER_REQUEST_FAILED') from None
         except (error.URLError,TimeoutError):raise Failure('PROVIDER_UNAVAILABLE') from None
-    def artwork_blob(self,path,token,data=None):
+    def artwork_blob(self,path,token,data=None,*,bucket='custom-u-artwork-104'):
+        if bucket not in ('custom-u-artwork-104','custom-u-intake-test-167','custom-u-intake-live-167'):raise Failure('INVALID_FILE_PATH',400)
         if not re.fullmatch(r'[0-9a-f-]{36}/[0-9a-f-]{36}',path):raise Failure('INVALID_FILE_PATH',400)
         headers={'apikey':self.key,'Authorization':'Bearer '+token,'Cache-Control':'no-store'}
         from admin_controls import gateway_headers
         headers.update(gateway_headers())
         if data is None:headers['Accept']='application/octet-stream'
         else:headers.update({'Content-Type':'application/octet-stream','x-upsert':'false'})
-        endpoint='/storage/v1/object/'+('authenticated/' if data is None else '')+'custom-u-artwork-104/'+path
+        endpoint='/storage/v1/object/'+('authenticated/' if data is None else '')+bucket+'/'+path
         req=http.Request(PROJECT+endpoint,headers=headers,data=data,method='GET' if data is None else 'POST')
         try:
             with self.opener.open(req,timeout=30) as r:
@@ -82,7 +83,7 @@ class Supabase:
                 if 500<=status<=599:raise Failure('ARTWORK_UPLOAD_UNCERTAIN',503) from None
                 raise Failure('ARTWORK_UPLOAD_HTTP_'+str(status),409) from None
             if status in (403,404) and gateway_headers():
-                return self.signed_artwork_read(path,token,gateway_headers())
+                return self.signed_artwork_read(path,token,gateway_headers(),bucket=bucket)
             # Preserve a bounded, allowlisted read failure category and HTTP status.
             # The provider's raw error message may contain private object paths.
             read_codes={
@@ -102,9 +103,9 @@ class Supabase:
                 else:reason={401:'AUTH_REJECTED',403:'ACCESS_DENIED',404:'NOT_FOUND',429:'RATE_LIMITED'}.get(status,'HTTP_ERROR')
             raise Failure('ARTWORK_READ_'+reason+'_HTTP_'+str(status),409) from None
         except (error.URLError,TimeoutError):raise Failure('PROVIDER_UNAVAILABLE') from None
-    def signed_artwork_read(self,path,token,proof):
+    def signed_artwork_read(self,path,token,proof,*,bucket='custom-u-artwork-104'):
         """Private, short-lived server fetch when Storage GET loses request context."""
-        endpoint='/object/sign/custom-u-artwork-104/'+path
+        endpoint='/object/sign/'+bucket+'/'+path
         headers={'apikey':self.key,'Authorization':'Bearer '+token,'Content-Type':'application/json','Cache-Control':'no-store',**proof}
         req=http.Request(PROJECT+'/storage/v1'+endpoint,headers=headers,data=json.dumps({'expiresIn':30}).encode(),method='POST')
         try:
@@ -355,3 +356,4 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     from workspace_ui import install as install_workspace_ui
     install_workspace_ui(app, ROOT)
     return app
+
