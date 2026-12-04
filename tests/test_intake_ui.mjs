@@ -7,6 +7,7 @@ const res=(status,x)=>({ok:status===200,status,json:async()=>x});
 w.fetch=async(url,opt)=>{
  if(url==='/api/session')return res(200,{me:{user_id:id,role:'admin',email:'fixture@example.invalid'}});
  if(url==='/api/jobs/requests'&&opt.method==='GET')return res(200,{own_create:true,graphic_create:true,editor:true,staff:[{id,label:'Fixture operator'}],data:record?[{...record,...record.details}]:[]});
+ if(url.endsWith('/attachments')&&opt.method==='GET')return res(200,{can_add:true,items:[]});
  if(url.startsWith('/api/jobs/requests/')&&opt.method==='GET')return res(200,{data:record,history:[]});
  if(url==='/api/jobs/requests'&&opt.method==='POST'){
   const data=JSON.parse(opt.body);
@@ -17,9 +18,11 @@ w.fetch=async(url,opt)=>{
 w.eval(js);
 const btn=t=>[...df.querySelectorAll('button')].find(b=>b.textContent===t);
 const wait=async fn=>{for(let i=0;i<100;i++){if(fn())return;await new Promise(r=>setTimeout(r,8));}throw Error('Missing UI state: '+df.querySelector('#status')?.textContent);};
-await wait(()=>btn('New work order'));btn('New work order').click();assert.ok(df.querySelector('input[value="lamination"]'));assert.equal(df.querySelector('[name="budget"]'),null);
+await wait(()=>btn('New production work order'));btn('New production work order').click();assert.ok(df.querySelector('input[value="lamination"]'));assert.equal(df.querySelector('[name="budget"]'),null);
 await new Promise(r=>setTimeout(r,0));
-btn('New graphic request').click();
+btn('New event work order').click();
+await wait(()=>df.querySelector('[name=event_location]'));assert.ok(df.querySelector('[name=checklist]'));assert.equal(df.querySelector('[name=checklist]').rows,10);
+await new Promise(r=>setTimeout(r,0));btn('New graphic request').click();
 await wait(()=>df.querySelector("[name=budget]"));
 const x=df.querySelector('#intake-form');
 assert.ok(x.elements.budget);assert.ok(x.querySelector('input[value="design"]'));assert.ok(!x.querySelector('input[value="printing"]'));
@@ -30,5 +33,9 @@ await wait(()=>btn('Open graphic request 1'));btn('Submit request').click();
 await wait(()=>df.querySelector('#detail').textContent.includes('Submitted'));
 assert.match(df.querySelector('#detail').textContent,/Fixture operator|Unassigned/);
 assert.equal(df.querySelector('#detail img'),null);
-assert.ok(btn('Assign owner'));assert.ok(btn('Link TEST job'));assert.ok(!btn('Mark request complete'));
+let printed=false;w.print=()=>{printed=true;};
+assert.ok(btn('Print request'));await new Promise(r=>setTimeout(r,0));btn('Print request').click();await wait(()=>printed);
+assert.match(df.querySelector('#print-sheet').textContent,/Graphic request/);
+assert.doesNotMatch(df.querySelector('#print-sheet').textContent,/125/);
+assert.ok(btn('Attach document'));assert.ok(btn('Attach link'));assert.ok(btn('Assign owner'));assert.ok(btn('Link TEST job'));assert.ok(!btn('Mark request complete'));
 p.window.close();console.log('PASS: real intake entry point, both form layouts, save/submit and coordinator controls; no markup injection.');
