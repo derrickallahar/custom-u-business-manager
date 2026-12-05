@@ -180,3 +180,28 @@ def install(app,provider,session,enabled,root,failure):
             raise
         intake_verify(saved,f)
         return intake_json(intake_rpc({'op':'store',**key},rec,me,object_store=True))
+
+    @app.post('/api/jobs/workflow')
+    def workflow_162():
+        rec, me = session()
+        if not enabled:
+            raise failure('CUSTOMERS_NOT_ENABLED', 409)
+        request.max_content_length = 8000
+        body = request.get_json()
+        if not isinstance(body, dict):
+            raise failure('INVALID_REQUEST', 400)
+        op = body.get('op')
+        if op not in ('capabilities', 'sources', 'create', 'attach', 'advance', 'approve_start', 'approve_early', 'reopen'):
+            raise failure('INVALID_REQUEST', 400)
+        if not allowed(me, 'jobs', {'op': 'get'}):
+            raise failure('ACCESS_DENIED', 403)
+        result = parse(provider.call('/rest/v1/rpc/custom_u_production_workflow_162', rec['token'],
+                                     {'p': body}, limit=2*1024*1024))
+        if not isinstance(result, dict):
+            raise failure('INVALID_PROVIDER_RESPONSE')
+        if result.get('error'):
+            code = result['error']
+            raise failure(code, 403 if code == 'ACCESS_DENIED' else 409)
+        if not allowed(provider.access(rec['token']), 'jobs', {'op': 'get'}):
+            raise failure('ACCESS_DENIED', 403)
+        return jsonify(result)
