@@ -7,6 +7,7 @@ import io
 import os
 import re
 import time
+import unicodedata
 
 from branding import draw_logo
 from catalogue_pdf import fonts, paragraph
@@ -24,6 +25,30 @@ def money(cents):
     if type(cents) is not int or not 0<=cents<=10**13:raise ValueError('INVALID_RECEIPT_AMOUNT')
     return f'BSD {cents//100:,}.{cents%100:02d}'
 
+def receipt_greeting(document, recipient):
+    """Use the saved invoice contact only when that person is the recipient."""
+    fallback='Good day,'
+    if not isinstance(document,dict):return fallback
+    snapshot=document.get('quote_snapshot')
+    contact=snapshot.get('contact_snapshot') if isinstance(snapshot,dict) else None
+    if not isinstance(contact,dict):return fallback
+    try:
+        if address(contact.get('email'))!=recipient:return fallback
+        name=unicodedata.normalize('NFC',clean(contact.get('name'),160,True))
+    except ValueError:
+        return fallback
+    if ',' in name:return fallback
+    parts=name.split()
+    if parts[0].casefold().rstrip('.') in {'mr','mrs','ms','miss','dr','prof','rev','hon','sir','dame'}:
+        parts=parts[1:]
+    if not parts:return fallback
+    first=parts[0]
+    if first.casefold() in {'accounts','accounting','administration','admin','billing','finance','office','reception','sales','team'}:
+        return fallback
+    segments=re.split(r"[-'’]",first)
+    if len(first)>60 or not all(segment.isalpha() for segment in segments):return fallback
+    return 'Good day '+first+','
+
 def email_body(row, settings):
     receipt=clean(row['number'],60,True)
     if not re.fullmatch(r'CU-R-[0-9]{8}',receipt):raise ValueError('INVALID_RECEIPT_NUMBER')
@@ -37,8 +62,8 @@ def email_body(row, settings):
     recipient=address(row['recipient'])
     try:reply=address(row.get('staff_email'))
     except ValueError:reply=settings.reply_to
-    fields=(('Receipt',receipt),('Invoice',invoice),('Payment date',day),('Method',method),
-            ('Payment received',paid),('Balance after this payment',balance))
+    fields=(('Receipt number',receipt),('Payment date',day),('Payment method',method),
+            ('Amount paid',paid),('Balance owed',balance))
     if 'invoice_document' in row:
         document=row['invoice_document']
         if not isinstance(document,dict) or document.get('number')!=invoice:raise ValueError('RECEIPT_INVOICE_MISMATCH')
@@ -64,11 +89,14 @@ def email_body(row, settings):
         pdf=data.getvalue()
     if len(pdf)>MAX_PDF:raise ValueError('RECEIPT_PDF_TOO_LARGE')
     info='\n'.join(k+': '+v for k,v in fields)
-    intro=('Thank you for your payment. Your invoice is attached with the payment recorded and the remaining balance shown.'
-           if 'invoice_document' in row else 'Thank you for your payment. Your receipt is attached.')
+    intro=(f'Thank you for your payment. The attached copy of invoice #{invoice} shows the payment received and the remaining balance.'
+           if 'invoice_document' in row else f'Thank you for your payment. Your receipt for invoice #{invoice} is attached.')
+    greeting=receipt_greeting(row.get('invoice_document'),recipient)
+    body=(greeting+'\n\n'+intro+'\n\n'+info+
+          '\n\nIf you have any questions, please reply to this email.\n\nKind regards,\nCustom U Accounts Team')
     return {'from':settings.sender,'to':[recipient],'reply_to':reply,
             'subject':'Custom U payment receipt '+receipt+' · Invoice '+invoice,
-            'text':'Hello,\n\n'+intro+'\n\n'+info+'\n\nCustom U',
+            'text':body,
             'attachments':[{'filename':'CustomU_'+receipt+'.pdf','content':base64.b64encode(pdf).decode('ascii')}]}
 
 class Runner:

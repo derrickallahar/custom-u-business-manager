@@ -12,7 +12,7 @@ from unittest.mock import patch
 from pypdf import PdfReader
 from bank_payment import HEADING as BANK_HEADING
 from email_delivery import Settings
-from payment_receipt_mail import ENDPOINT, Runner, email_body
+from payment_receipt_mail import ENDPOINT, Runner, email_body, receipt_greeting
 from production_app import create_app
 from quote_rules import normalize_quote, quote_input
 
@@ -92,6 +92,7 @@ class Receipts(unittest.TestCase):
         health=c.get('/healthz',base_url=ORIGIN)
         self.assertEqual(health.status_code,200)
         self.assertEqual(health.json['payment_receipt_format'],'stamped-invoice')
+        self.assertEqual(health.json['payment_receipt_greeting'],'named-contact')
 
     def test_record_dispatches_once_and_handles_repeat(self):
         p,t,c=self.setup_app()
@@ -132,6 +133,38 @@ class Receipts(unittest.TestCase):
         for expected in ['CU-R-00000023','1449','2026-12-03','BSD 1,200.50','BSD 236.20','Bank transfer']:
             self.assertIn(expected,text)
         self.assertNotIn('Internal',text)
+        self.assertTrue(result['text'].startswith('Good day,\n\n'))
+
+    def test_stamped_invoice_email_uses_named_recipient_and_full_body(self):
+        with patch.dict(os.environ,ENV):s=Settings()
+        invoice=deepcopy(json.loads(Path('/tmp/documents131_cases.json').read_text())['paidInvoice'])
+        invoice['quote_snapshot']['contact_snapshot']={'name':'John Williams','email':'Billing@Example.Invalid'}
+        row={**ROW,'invoice_number':invoice['number'],'invoice_document':invoice}
+        packet=email_body(row,s)
+        self.assertEqual(packet['text'],(
+            'Good day John,\n\n'
+            f"Thank you for your payment. The attached copy of invoice #{invoice['number']} shows the payment received and the remaining balance.\n\n"
+            'Receipt number: CU-R-00000023\nPayment date: 2026-12-03\nPayment method: Bank transfer\n'
+            'Amount paid: BSD 1,200.50\nBalance owed: BSD 236.20\n\n'
+            'If you have any questions, please reply to this email.\n\nKind regards,\nCustom U Accounts Team'))
+        self.assertEqual(packet['to'],[ROW['recipient']])
+        self.assertEqual(packet['reply_to'],ROW['staff_email'])
+        self.assertIn('CustomU_CU-R-00000023.pdf',packet['attachments'][0]['filename'])
+
+    def test_greeting_does_not_guess_from_company_or_different_address(self):
+        for name,email,expected in [
+            ('John Williams','other@example.invalid','Good day,'),
+            ('John Williams','','Good day,'),
+            ('Accounts Payable',ROW['recipient'],'Good day,'),
+            ('John\nWilliams',ROW['recipient'],'Good day,'),
+            ('Dr. Anne-Marie Johnson',ROW['recipient'],'Good day Anne-Marie,'),
+            ('José Jones',ROW['recipient'],'Good day José,'),
+        ]:
+            with self.subTest(name=name,email=email):
+                snapshot={'customer_snapshot':{'name':'Sample Company','email':ROW['recipient']},
+                          'contact_snapshot':{'name':name,'email':email}}
+                self.assertEqual(receipt_greeting({'quote_snapshot':snapshot},ROW['recipient']),expected)
+        self.assertEqual(receipt_greeting({'quote_snapshot':{'customer_snapshot':{'name':'John Williams'}}},ROW['recipient']),'Good day,')
 
     def test_stamped_invoice_preserves_lines_and_payment_amount(self):
         with patch.dict(os.environ,ENV):s=Settings()
