@@ -1,7 +1,9 @@
 from branding import pdf_logo,SLOGAN
 from bank_payment import BANK_DETAILS, HEADING as BANK_HEADING, payment_reference
 """Deterministic PDFs from saved snapshots and current bank instructions."""
+from datetime import date
 import io
+import re
 from functools import partial
 from xml.sax.saxutils import escape
 from reportlab.pdfgen.canvas import Canvas
@@ -15,12 +17,22 @@ from quote_print import money, amount
 
 RED=HexColor('#b72030'); INK=HexColor('#202530'); GREY=HexColor('#616875')
 
-def render_document(kind, record, payment_summary=None, *, customer_review=False):
+def render_document(kind, record, payment_summary=None, *, customer_review=False, payment_receipt=None):
     if kind not in ('quote','invoice'):raise ValueError('DOCUMENT_KIND')
     invoice=kind=='invoice'
     if invoice:validate_invoice_document(record)
     from invoice_payment_summary import payment_view
     paid_view=payment_view(record,payment_summary) if invoice and payment_summary is not None else None
+    if payment_receipt is not None:
+        r=payment_receipt
+        if (not invoice or record['is_test'] or record['status']!='issued' or payment_summary is not None
+                or not isinstance(r,dict) or set(r)!={'number','date','method','amount_cents','balance_cents'}
+                or not re.fullmatch(r'CU-R-[0-9]{8}',r['number'])
+                or date.fromisoformat(r['date']).isoformat()!=r['date']
+                or r['method'] not in ('Cash','Bank transfer','Card','Cheque','Other')
+                or type(r['amount_cents']) is not int or type(r['balance_cents']) is not int
+                or not 0<r['amount_cents']<=10**13 or not 0<=r['balance_cents']<=10**13):
+            raise ValueError('INVALID_PAYMENT_RECEIPT')
     q=record['quote_snapshot'] if invoice else record
     d=q['data'];validate_saved_quote(d);fonts()
     m=record['details'] if invoice else {}
@@ -44,12 +56,20 @@ def render_document(kind, record, payment_summary=None, *, customer_review=False
     if seller.get('tax_id'):seller_header.append(p('VAT ID: '+seller['tax_id'],'small'))
     dates=('Invoice date: '+m['invoice_date']+'\nPayment due: '+m['due_date']+('\nEarlier supply/payment: '+m['supply_date'] if m['supply_date'] else '')+('\nSource quote: '+q['number'] if record['quote_id'] else '')) if invoice else 'Quote date: '+d['quote_date']+'\nValid until: '+d['valid_until']
     document_header=[p(title,'heading'),p(number,'heading'),p(dates+'\nRevision: '+str(record['version'])+'\nCurrency: BSD\nUnit prices before VAT','small')]
+    if payment_receipt:
+        stamp_text='PAID' if payment_receipt['balance_cents']==0 else 'PART PAYMENT'
+        stamp_ink=HexColor('#176850') if stamp_text=='PAID' else RED
+        styles['stamp']=ParagraphStyle('payment-stamp',fontName='CU-Bold',fontSize=14,leading=18,textColor=stamp_ink,alignment=1)
+        stamp=Table([[p(stamp_text,'stamp')]],colWidths=[146],hAlign='LEFT')
+        stamp.setStyle(TableStyle([('BOX',(0,0),(-1,-1),1.2,stamp_ink),
+                                    ('TOPPADDING',(0,0),(-1,-1),6),('BOTTOMPADDING',(0,0),(-1,-1),6)]))
+        document_header += [Spacer(1,4),stamp]
     header=Table([[seller_header,document_header]],colWidths=[300,240],hAlign='LEFT')
     header.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),0),('RIGHTPADDING',(0,0),(-1,-1),12),('TOPPADDING',(0,0),(-1,-1),0),('BOTTOMPADDING',(0,0),(-1,-1),0)]))
-    story += [header,Spacer(1,16)]
+    story += [header,Spacer(1,12 if payment_receipt else 16)]
     parties=Table([[p('BILLED TO' if invoice else 'PREPARED FOR','label'),p('CONTACT','label')],[p(details(buyer,['name','address','email','phone'])+('\nVAT ID: '+buyer['tax_id'] if buyer.get('tax_id') else '')),p(details(contact,['name','title','email','phone']))]],colWidths=[300,240],hAlign='LEFT')
     parties.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('LEFTPADDING',(0,0),(-1,-1),0),('BOTTOMPADDING',(0,0),(-1,-1),6)]))
-    story += [parties,Spacer(1,10),p(d['title'],'heading')]
+    story += [parties,Spacer(1,6 if payment_receipt else 10),p(d['title'],'heading')]
     labels=['Description','Quantity','Unit price\nBSD','Discount\n% / BSD','Net excl. VAT\nBSD','VAT\n% / BSD'] if invoice else ['Description','Quantity','Unit price\nBSD','Discount','VAT','Total incl. VAT\nBSD']
     rows=[[p(x,'head') for x in labels]]
     for i,line in enumerate(d['lines']):
@@ -86,7 +106,7 @@ def render_document(kind, record, payment_summary=None, *, customer_review=False
     bank=[p(BANK_HEADING,'label')]+[p(label+': '+value,'bank') for label,value in BANK_DETAILS]+[Spacer(1,4),p(payment_reference(number),'small')]
     payment=Table([[bank,summary]],colWidths=[240,300],hAlign='LEFT')
     payment.setStyle(TableStyle([('VALIGN',(0,0),(-1,-1),'TOP'),('BACKGROUND',(0,0),(0,0),HexColor('#f7f8fa')),('LINEBEFORE',(0,0),(0,0),2,RED),('LEFTPADDING',(0,0),(0,0),10),('RIGHTPADDING',(0,0),(0,0),12),('TOPPADDING',(0,0),(0,0),10),('BOTTOMPADDING',(0,0),(0,0),10),('LEFTPADDING',(1,0),(1,0),0),('RIGHTPADDING',(1,0),(1,0),0),('TOPPADDING',(1,0),(1,0),0),('BOTTOMPADDING',(1,0),(1,0),0)]))
-    story += [KeepTogether([payment])]
+    story += [KeepTogether([sums if payment_receipt and payment_receipt['balance_cents']==0 else payment])]
     if paid_view and not compact_payments:
         date_text=('Date paid: '+paid_view['date_paid']) if paid_view['date_paid'] else ('Last payment: '+paid_view['last_payment_date']) if paid_view['last_payment_date'] else ''
         heading=p('Payment status: '+paid_view['status'],'heading');heading.keepWithNext=True
@@ -102,14 +122,27 @@ def render_document(kind, record, payment_summary=None, *, customer_review=False
         totals=Table([[p(x['label']),p(money(x['amount_cents']),'label')] for x in paid_view['totals']],colWidths=[180,120],hAlign='RIGHT')
         totals.setStyle(TableStyle([('LINEBELOW',(0,0),(-1,-1),.4,HexColor('#dedee4'))]))
         story += [KeepTogether([totals,p(paid_view['note'],'small')])]
-    elif invoice and not draft and paid_view is None:
+    elif invoice and not draft and paid_view is None and not payment_receipt:
         story += [Spacer(1,12),p('Payment status is not included in this copy.','small')]
     for heading,text in [('Notes',m.get('notes') if invoice else d['notes']),('Terms',m.get('terms') if invoice else d['terms'])]:
         if text:
             heading_line=p(heading,'label');heading_line.keepWithNext=True
             story += [Spacer(1,12),heading_line,p(text)]
-    ending=('Test document only. No amount is payable.' if test else 'Draft for review. Not an issued invoice.' if draft else 'The invoice total is unchanged by payments. Payment details reflect the records included in this copy.') if invoice else 'This is a quotation, not a tax invoice or payment receipt.'
-    story += [Spacer(1,14),p(ending,'small')]
+    if payment_receipt:
+        r=payment_receipt
+        pay_heading=p('Payment received','heading');pay_heading.keepWithNext=True
+        received=f"{r['number']}  |  {r['date']}  |  {r['method']}"
+        ref=p(received,'small');ref.keepWithNext=True
+        ledger=Table([[p(label,'head'),p(money(cents),'label')] for label,cents in
+            (('Amount paid (this payment)',r['amount_cents']),('Balance owed',r['balance_cents']))],
+            colWidths=[180,120],hAlign='RIGHT')
+        ledger.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,-1),HexColor('#f0f1f5')),
+                                    ('LINEBELOW',(0,0),(-1,-1),.5,HexColor('#dedee4'))]))
+        story += [Spacer(1,12),KeepTogether([pay_heading,ref,ledger,
+                   p('Balance shown immediately after this payment.','small')])]
+    else:
+        ending=('Test document only. No amount is payable.' if test else 'Draft for review. Not an issued invoice.' if draft else 'The invoice total is unchanged by payments. Payment details reflect the records included in this copy.') if invoice else 'This is a quotation, not a tax invoice or payment receipt.'
+        story += [Spacer(1,14),p(ending,'small')]
     if customer_review and not invoice:story.append(p('To approve, request changes or decline, use the private review link in your email.','small'))
     def footer(c,document):
         c.saveState();c.setStrokeColor(RED);c.line(36,45,576,45);c.setFillColor(GREY);c.setFont('CU-Regular',7)

@@ -8,6 +8,7 @@ await db.exec(`CREATE TABLE custom_u_production.email_config_109(id boolean PRIM
  CREATE FUNCTION custom_u_production.email_hmac_109(m text,s text) RETURNS text LANGUAGE sql AS $$
  SELECT encode(sha256(convert_to(m||s,'UTF8')),'hex') $$;`);
 await db.exec(fs.readFileSync('supabase/migrations/20261204193935_automatic_payment_receipts_165.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261206210339_itemized_payment_receipts_166.sql','utf8'));
 const call=async payload=>(await db.query('SELECT public.custom_u_payment_receipts_165($1::jsonb) r',[JSON.stringify(payload)])).rows[0].r;
 const signed=(command,actor=null,extra={})=>{
  const message=JSON.stringify({command,actor,expires:Math.floor(Date.now()/1000)+80,live:true,...extra});
@@ -43,10 +44,16 @@ assert.equal((await call(signed({...body,balance_cents:0},admin))).error,'BALANC
 const paid=await call(signed(body,admin));assert.equal(paid.receipt_email_state,'queued');assert.equal(paid.existing,false);
 const retry=await call(signed(body,admin));assert.equal(retry.existing,true);assert.equal(retry.receipt_email_state,'queued');
 assert.equal((await call({op:'invoice',invoice_id:row.id})).receipt_email_states[body.id],'queued');
+// A later invoice description edit must not replace the revision recorded on the payment.
+await db.exec('RESET ROLE');
+await db.query("UPDATE custom_u_production.invoices_098 SET quote_snapshot=jsonb_set(quote_snapshot,'{data,lines,0,description}',to_jsonb('Edited after payment'::text)) WHERE id=$1",[row.id]);
 const delivery=(await worker('claim',{id:body.id})).delivery;
 assert.deepEqual([delivery.id,delivery.recipient,delivery.amount_cents,delivery.balance_cents], [body.id,'billing@example.invalid',1000,1200]);
 assert.ok(!JSON.stringify(delivery).includes('Internal payment note'));
 assert.ok(!JSON.stringify(delivery).includes('Hidden reference'));
+assert.equal(delivery.invoice_document.version,paid.payment.invoice_version);
+assert.equal(delivery.invoice_document.quote_snapshot.data.lines[0].description,line.description);
+assert.ok(!JSON.stringify(delivery.invoice_document).includes('Edited after payment'));
 assert.equal((await worker('claim',{id:body.id})).delivery,null);
 assert.equal((await worker('check',{id:body.id})).allowed,true);
 assert.equal((await worker('settle',{id:body.id,state:'accepted',provider_id:'fictional-provider'})).settled,true);

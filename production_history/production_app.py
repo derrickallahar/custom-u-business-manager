@@ -210,7 +210,7 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     @app.errorhandler(Exception)
     def unexpected(e):return jsonify(error='REQUEST_FAILED'),503
     @app.get('/healthz')
-    def health():return jsonify(status='ok',service='production-staff-102')
+    def health():return jsonify(status='ok',service='production-staff-102',payment_receipt_format='stamped-invoice')
     @app.get('/')
     def index():return app.response_class((ROOT/'static/index.html').read_bytes(),mimetype='text/html')
     @app.get('/app.js')

@@ -10,10 +10,12 @@ import time
 
 from branding import draw_logo
 from catalogue_pdf import fonts, paragraph
-from email_delivery import Resend, Settings, address, canonical, clean, identifier
+from email_delivery import MAX_PDF, Resend, Settings, address, canonical, clean, identifier
 from payment_rules import METHODS
+from document_pdf import render_document
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen import canvas
+from reportlab.platypus.doctemplate import LayoutError
 from workspace_codec import parse
 
 ENDPOINT='/rest/v1/rpc/custom_u_payment_receipts_165'
@@ -37,26 +39,36 @@ def email_body(row, settings):
     except ValueError:reply=settings.reply_to
     fields=(('Receipt',receipt),('Invoice',invoice),('Payment date',day),('Method',method),
             ('Payment received',paid),('Balance after this payment',balance))
-    data=io.BytesIO()
-    c=canvas.Canvas(data,pagesize=(612,792),invariant=1,pageCompression=1)
-    c.setTitle('Custom U Payment Receipt '+receipt);c.setAuthor('Custom U')
-    fonts();draw_logo(c,48,740,142)
-    c.setFillColor(HexColor('#b61932'));c.rect(48,626,516,3,fill=1,stroke=0)
-    paragraph(c,'Payment receipt',48,610,516,38,24,True)
-    paragraph(c,'Received from '+customer,48,554,516,60,13)
-    top=472
-    for label,value in fields:
-        c.setStrokeColor(HexColor('#e1e4ea'));c.line(48,top-43,564,top-43)
-        paragraph(c,label,54,top,242,30,11)
-        paragraph(c,value,300,top,252,30,11,True)
-        top-=51
-    paragraph(c,'Thank you for your payment. This receipt acknowledges the recorded payment. It is not a replacement invoice.',48,129,516,46,10)
-    c.showPage();c.save()
-    pdf=data.getvalue()
+    if 'invoice_document' in row:
+        document=row['invoice_document']
+        if not isinstance(document,dict) or document.get('number')!=invoice:raise ValueError('RECEIPT_INVOICE_MISMATCH')
+        pdf=render_document('invoice',document,payment_receipt={
+            'number':receipt,'date':day,'method':method,'amount_cents':row['amount_cents'],'balance_cents':row['balance_cents']})
+    else:
+        # Compatibility when the app is deployed before the database payload update.
+        data=io.BytesIO()
+        c=canvas.Canvas(data,pagesize=(612,792),invariant=1,pageCompression=1)
+        c.setTitle('Custom U Payment Receipt '+receipt);c.setAuthor('Custom U')
+        fonts();draw_logo(c,48,740,142)
+        c.setFillColor(HexColor('#b61932'));c.rect(48,626,516,3,fill=1,stroke=0)
+        paragraph(c,'Payment receipt',48,610,516,38,24,True)
+        paragraph(c,'Received from '+customer,48,554,516,60,13)
+        top=472
+        for label,value in fields:
+            c.setStrokeColor(HexColor('#e1e4ea'));c.line(48,top-43,564,top-43)
+            paragraph(c,label,54,top,242,30,11)
+            paragraph(c,value,300,top,252,30,11,True)
+            top-=51
+        paragraph(c,'Thank you for your payment. This receipt acknowledges the recorded payment. It is not a replacement invoice.',48,129,516,46,10)
+        c.showPage();c.save()
+        pdf=data.getvalue()
+    if len(pdf)>MAX_PDF:raise ValueError('RECEIPT_PDF_TOO_LARGE')
     info='\n'.join(k+': '+v for k,v in fields)
+    intro=('Thank you for your payment. Your invoice is attached with the payment recorded and the remaining balance shown.'
+           if 'invoice_document' in row else 'Thank you for your payment. Your receipt is attached.')
     return {'from':settings.sender,'to':[recipient],'reply_to':reply,
             'subject':'Custom U payment receipt '+receipt+' · Invoice '+invoice,
-            'text':'Hello,\n\nThank you for your payment. Your receipt is attached.\n\n'+info+'\n\nCustom U',
+            'text':'Hello,\n\n'+intro+'\n\n'+info+'\n\nCustom U',
             'attachments':[{'filename':'CustomU_'+receipt+'.pdf','content':base64.b64encode(pdf).decode('ascii')}]}
 
 class Runner:
@@ -73,7 +85,7 @@ class Runner:
         return {'message':message,'signature':sig}
 
     def call(self,command):
-        result=parse(self.provider.call(ENDPOINT,None,{'payload':self.signed(command)},limit=40000))
+        result=parse(self.provider.call(ENDPOINT,None,{'payload':self.signed(command)},limit=1800000 if command['op']=='claim' else 40000))
         if not isinstance(result,dict) or 'error' in result:raise RuntimeError('RECEIPT_DISPATCH_UNAVAILABLE')
         return result
 
@@ -90,7 +102,7 @@ class Runner:
             if not row:break
             ident=identifier(row['id']);pid=None
             try:body=email_body(row,self.settings)
-            except (ValueError,KeyError,TypeError):state='rejected'
+            except (ValueError,KeyError,TypeError,LayoutError):state='rejected'
             else:
                 if self.call({'op':'check','id':ident}).get('allowed') is not True:state='cancelled'
                 else:

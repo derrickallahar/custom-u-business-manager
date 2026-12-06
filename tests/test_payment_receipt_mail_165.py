@@ -5,12 +5,16 @@ import io
 import json
 import os
 import threading
+from copy import deepcopy
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 from pypdf import PdfReader
+from bank_payment import HEADING as BANK_HEADING
 from email_delivery import Settings
 from payment_receipt_mail import ENDPOINT, Runner, email_body
 from production_app import create_app
+from quote_rules import normalize_quote, quote_input
 
 ACCOUNT='16500000-0000-4000-8000-000000000001'
 PAYMENT='16500000-0000-4000-8000-000000000002'
@@ -83,6 +87,12 @@ class Receipts(unittest.TestCase):
     def post(self,c):
         return c.post('/api/payments/save',json={'op':'record','id':PAYMENT,'invoice_id':INVOICE},base_url=ORIGIN,headers={'Origin':ORIGIN})
 
+    def test_release_health_reports_stamped_invoice_format(self):
+        _,_,c=self.setup_app()
+        health=c.get('/healthz',base_url=ORIGIN)
+        self.assertEqual(health.status_code,200)
+        self.assertEqual(health.json['payment_receipt_format'],'stamped-invoice')
+
     def test_record_dispatches_once_and_handles_repeat(self):
         p,t,c=self.setup_app()
         preview=c.get('/api/payments/invoice/'+INVOICE,base_url=ORIGIN)
@@ -122,5 +132,46 @@ class Receipts(unittest.TestCase):
         for expected in ['CU-R-00000023','1449','2026-12-03','BSD 1,200.50','BSD 236.20','Bank transfer']:
             self.assertIn(expected,text)
         self.assertNotIn('Internal',text)
+
+    def test_stamped_invoice_preserves_lines_and_payment_amount(self):
+        with patch.dict(os.environ,ENV):s=Settings()
+        invoice=deepcopy(json.loads(Path('/tmp/documents131_cases.json').read_text())['paidInvoice'])
+        for balance,stamp in [(2300,'PART PAYMENT'),(0,'PAID')]:
+            with self.subTest(stamp=stamp):
+                row={**ROW,'invoice_number':invoice['number'],'invoice_document':invoice,'amount_cents':1000,'balance_cents':balance}
+                result=email_body(row,s)
+                content=base64.b64decode(result['attachments'][0]['content'],validate=True)
+                pdf=PdfReader(io.BytesIO(content))
+                pages=[page.extract_text() for page in pdf.pages]
+                text='\n'.join(pages)
+                self.assertIn(stamp,pages[0])
+                self.assertIn(invoice['quote_snapshot']['data']['lines'][0]['description'],text)
+                self.assertIn('Amount paid (this payment)',text)
+                self.assertIn('Balance owed',text)
+                self.assertIn('BSD 10.00',text)
+                self.assertIn('BSD '+('23.00' if balance else '0.00'),text)
+                self.assertNotIn('Internal reference never included',text+result['text'])
+                self.assertNotIn('Internal note never included',text+result['text'])
+                self.assertEqual(BANK_HEADING in text,bool(balance))
+                if not balance:self.assertNotIn('PART PAYMENT',text)
+
+    def test_stamped_invoice_keeps_each_line_across_pages(self):
+        with patch.dict(os.environ,ENV):s=Settings()
+        invoice=deepcopy(json.loads(Path('/tmp/documents131_cases.json').read_text())['paidInvoice'])
+        data=quote_input(invoice['quote_snapshot']['data'])
+        names=[f'Fictional line {i:02d}' for i in range(34)]
+        data['lines']=[{**data['lines'][0],'description':name} for name in names]
+        invoice['quote_snapshot']['data']=normalize_quote(data)
+        invoice['details']['tax_codes']=['T']*len(names)
+        row={**ROW,'invoice_number':invoice['number'],'invoice_document':invoice}
+        result=email_body(row,s)
+        content=base64.b64decode(result['attachments'][0]['content'],validate=True)
+        pages=[page.extract_text() for page in PdfReader(io.BytesIO(content)).pages]
+        self.assertGreater(len(pages),1)
+        self.assertIn('PART PAYMENT',pages[0])
+        self.assertIn('Balance owed',pages[-1])
+        text='\n'.join(pages)
+        for name in names:self.assertEqual(text.count(name),1,name)
+        self.assertEqual(text.count('Amount paid (this payment)'),1)
 
 if __name__=='__main__':unittest.main()
