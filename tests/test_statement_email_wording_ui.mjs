@@ -1,0 +1,17 @@
+import {JSDOM} from 'jsdom';import fs from 'node:fs';import assert from 'node:assert/strict';
+const wait=()=>new Promise(r=>setTimeout(r,25)),response=data=>({ok:true,status:200,json:async()=>structuredClone(data)});
+const dom=new JSDOM(fs.readFileSync('production_history/static/statements.html','utf8'),{url:'https://example.invalid/statements',runScripts:'outside-only'}),w=dom.window,e=id=>w.document.getElementById(id),copied=[],calls=[];
+const totals=Object.fromEntries(['total','credit','payment','refund','balance','refund_due','current','days_1_30','days_31_60','days_61_90','days_91_plus'].map(k=>[k+'_cents',0]));
+const customer={id:'fixture',name:'Example Customer'},email_defaults={subject:'Custom U Account Statement as of 6 December 2026',message:'Good day,\n\nYour account statement is attached.'};
+Object.defineProperty(w.navigator,'clipboard',{value:{writeText:async v=>copied.push(v)}});
+w.fetch=async(url,opt)=>{calls.push([url,opt.method]);if(url==='/api/session')return response({me:{email:'sender@example.invalid'},crm_enabled:true});const test_mode=url.includes('mode=test');
+ if(url.startsWith('/api/statements/customer/'))return response({customer,customer_id:customer.id,as_of:'2026-12-06',totals,invoices:[],activity:[],test_mode,...(test_mode?{}:{email_defaults})});
+ if(url.startsWith('/api/statements?'))return response({data:[{...customer,...totals}],page:1,total:1,totals:{...totals,invoice_count:0},test_mode});
+ throw Error(url);
+};
+w.eval(fs.readFileSync('production_history/static/statements.js','utf8'));await wait();e('rows').querySelector('button').click();await wait();
+assert.equal(e('statement-email').hidden,false);assert.equal(e('statement-email-subject').value,email_defaults.subject);assert.equal(e('statement-email-message').value,email_defaults.message);
+e('statement-email-message').value='Personalized wording';e('statement-copy-message').click();await wait();assert.deepEqual(copied,['Personalized wording']);
+e('mode').value='test';e('mode').dispatchEvent(new w.Event('change'));await wait();e('rows').querySelector('button').click();await wait();
+assert.equal(e('statement-email').hidden,true);assert.equal(e('statement-email-message').value,'');assert.ok(calls.every(([,method])=>method==='GET'));dom.window.close();
+console.log('PASS: Live statements provide editable copyable wording, test statements do not, and copying does not send email.');

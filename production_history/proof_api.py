@@ -9,6 +9,7 @@ from email_signature import current_sender,footer
 from proof_pdf import render_proof
 from proof_email import INTRO,ENDING,proof_email_parts
 from proof_response_api import signature,review_link
+from email_templates import proof_email_defaults
 
 def install(app,provider,session,enabled,root,failure,origin):
     try:config=Settings()
@@ -48,7 +49,9 @@ def install(app,provider,session,enabled,root,failure,origin):
     @app.get('/api/proofs')
     def proof_list():return jsonify(rpc({'op':'list','q':request.args.get('q',''),'page':request.args.get('page','1')}))
     @app.get('/api/proofs/<ident>')
-    def proof_get(ident):return jsonify(rpc({'op':'get','id':ident,'version':request.args.get('version') or None}))
+    def proof_get(ident):
+        d=rpc({'op':'get','id':ident,'version':request.args.get('version') or None})
+        return jsonify(**d,email_defaults=proof_email_defaults(d['data']))
     @app.post('/api/proofs/image')
     def proof_image():
         gate('products.edit');b=body(17000000)

@@ -4,6 +4,7 @@ from flask import request,jsonify
 from workspace_codec import parse
 from statement_rules import build,report
 from statement_print import render_statement,render_receivables
+from email_templates import statement_email_defaults
 
 def install(app,provider,session,enabled,root,failure):
     def fetch(customer=None):
@@ -42,7 +43,10 @@ def install(app,provider,session,enabled,root,failure):
     def statements_report():
         data=listing();data.pop('all_customers');return jsonify(data)
     @app.get('/api/statements/customer/<customer>')
-    def statements_customer(customer):return jsonify(fetch(customer))
+    def statements_customer(customer):
+        data=fetch(customer)
+        if not data['test_mode']:data['email_defaults']=statement_email_defaults(data)
+        return jsonify(data)
     @app.get('/statements/customer/<customer>/print')
     def statement_print(customer):return app.response_class(render_statement(fetch(customer)),mimetype='text/html')
     @app.get('/statements/report/print')

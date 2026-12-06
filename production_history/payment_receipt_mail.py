@@ -7,13 +7,13 @@ import io
 import os
 import re
 import time
-import unicodedata
 
 from branding import draw_logo
 from catalogue_pdf import fonts, paragraph
 from email_delivery import MAX_PDF, Resend, Settings, address, canonical, clean, identifier
 from payment_rules import METHODS
 from document_pdf import render_document
+from email_templates import customer_greeting
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen import canvas
 from reportlab.platypus.doctemplate import LayoutError
@@ -27,27 +27,7 @@ def money(cents):
 
 def receipt_greeting(document, recipient):
     """Use the saved invoice contact only when that person is the recipient."""
-    fallback='Good day,'
-    if not isinstance(document,dict):return fallback
-    snapshot=document.get('quote_snapshot')
-    contact=snapshot.get('contact_snapshot') if isinstance(snapshot,dict) else None
-    if not isinstance(contact,dict):return fallback
-    try:
-        if address(contact.get('email'))!=recipient:return fallback
-        name=unicodedata.normalize('NFC',clean(contact.get('name'),160,True))
-    except ValueError:
-        return fallback
-    if ',' in name:return fallback
-    parts=name.split()
-    if parts[0].casefold().rstrip('.') in {'mr','mrs','ms','miss','dr','prof','rev','hon','sir','dame'}:
-        parts=parts[1:]
-    if not parts:return fallback
-    first=parts[0]
-    if first.casefold() in {'accounts','accounting','administration','admin','billing','finance','office','reception','sales','team'}:
-        return fallback
-    segments=re.split(r"[-'’]",first)
-    if len(first)>60 or not all(segment.isalpha() for segment in segments):return fallback
-    return 'Good day '+first+','
+    return customer_greeting(document.get('quote_snapshot') if isinstance(document,dict) else None,recipient)
 
 def email_body(row, settings):
     receipt=clean(row['number'],60,True)

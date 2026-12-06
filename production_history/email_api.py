@@ -8,6 +8,7 @@ from email_delivery import Settings,Resend,recipient_lists,reply_route,clean,ide
 from document_pdf import render_document
 from catalogue_pdf import render_catalogue
 from email_signature import current_sender,footer,split_signature,email_parts
+from email_templates import document_defaults,verified_invoice_revision
 
 AREAS={'quote':'quotes','invoice':'invoices','catalogue':'products'}
 def key_check(value,pattern):
@@ -62,11 +63,12 @@ def install(app,provider,session,enabled,root,failure):
         r=result['data'];checked(rec,kind,pdf)
         ready=r.get('active') is True if kind=='catalogue' else r.get('status')=='issued'
         if pdf and not ready:raise failure('EMAIL_DOCUMENT_NOT_READY',409)
-        if not pdf:return r,ready,None
+        summary=result.get('payment_summary') if kind=='invoice' else None
+        if not pdf:return r,ready,None,summary
         try:raw=render_catalogue(r,result['assets']) if kind=='catalogue' else render_document(kind,r,result['payment_summary']) if kind=='invoice' else render_document(kind,r,customer_review=True)
         except (ValueError,KeyError,TypeError,LayoutError):raise failure('EMAIL_PDF_INVALID',409) from None
         if len(raw)>MAX_PDF:raise failure('EMAIL_PDF_TOO_LARGE',409)
-        return r,ready,raw
+        return r,ready,raw,summary
     def values():
         request.max_content_length=24000
         data=request.get_json()
@@ -85,7 +87,7 @@ def install(app,provider,session,enabled,root,failure):
     @app.get('/api/email/context')
     def email_context():
         kind=request.args.get('kind');ident=valid(identifier,request.args.get('id'));rec,me=gate(kind)
-        r,ready,_=source(rec,kind,ident)
+        r,ready,_,summary=source(rec,kind,ident)
         q=r.get('quote_snapshot',r);contact=q.get('contact_snapshot') or {};buyer=q.get('customer_snapshot') or {}
         test=bool(not config or config.test_mode or kind=='invoice' and r.get('is_test'))
         number=r.get('number',r.get('title','Catalogue'))
@@ -105,10 +107,10 @@ def install(app,provider,session,enabled,root,failure):
                 except (ValueError,TypeError,KeyError):setup_code='EMAIL_DATABASE_RESPONSE_INVALID'
             setup_checks['database']=setup_code
         checked(rec,kind)
+        recipient=(config.test_to if config else '') if test else contact.get('email') or buyer.get('email') or ''
         return jsonify(build='159',setup_code=setup_code,setup_checks=setup_checks,kind=kind,id=ident,number=number,version=r['version'],ready=ready,send_allowed=permitted(me,kind,True),configured=configured,test_delivery=test,
-          recipient=(config.test_to if config else '') if test else contact.get('email') or buyer.get('email') or '',sender=config.sender if config else '',reply_to=me.get('email',''),admin_reply_to=config.reply_to if config else '',
-          subject=('TEST - ' if test else '')+'Custom U '+kind.title()+': '+number,
-          message='Hello,\n\nPlease find your '+kind+' attached for review.\n\nKind regards,',test_recipient=config.test_to if config else '')
+          recipient=recipient,sender=config.sender if config else '',reply_to=me.get('email',''),admin_reply_to=config.reply_to if config else '',
+          **document_defaults(kind,r,summary,number,recipient,test),test_recipient=config.test_to if config else '')
     @app.get('/api/email/history')
     def email_history():
         kind=request.args.get('kind');rec,_=gate(kind);ident=valid(identifier,request.args.get('id'))
@@ -122,16 +124,20 @@ def install(app,provider,session,enabled,root,failure):
     @app.post('/api/email/preview')
     def email_preview():
         data=values()
-        keys=set(data)-{'copy_admin_reply'}
+        keys=set(data)-{'copy_admin_reply','invoice_source_revision'}
         legacy=keys=={'kind','id','recipient','subject','message'}
         if not legacy and keys!={'kind','id','to_recipients','cc_recipients','subject','message'}:raise failure('INVALID_REQUEST',400)
         kind=data['kind'];rec,me=gate(kind,True)
+        expected=data.get('invoice_source_revision')
+        if 'invoice_source_revision' in data and (kind!='invoice' or not isinstance(expected,dict) or set(expected)!={'document_version','ledger_version'}
+                or any(type(v) is not int or v<0 for v in expected.values())):raise failure('INVALID_REQUEST',400)
         if not config or not config.ready:raise failure('EMAIL_NOT_CONFIGURED',409)
         ident=valid(identifier,data['id']);to,cc=valid(recipient_lists,[data['recipient']] if legacy else data['to_recipients'],[] if legacy else data['cc_recipients']);subject=valid(clean,data['subject'],160,True);message=valid(clean,data['message'],2800)
         call(rec,{'op':'health'},True,me)
         if not memory_lock.acquire(False):raise failure('EMAIL_PREVIEW_BUSY',429)
-        try:r,_,raw=source(rec,kind,ident,True)
+        try:r,_,raw,summary=source(rec,kind,ident,True)
         finally:memory_lock.release()
+        if expected is not None and expected!=verified_invoice_revision(r,summary):raise failure('EMAIL_INVOICE_PAYMENT_CHANGED',409)
         test=config.test_mode or kind=='invoice' and r.get('is_test',False)
         if test and (to!=[config.test_to] or cc):raise failure('EMAIL_TEST_RECIPIENT_ONLY',409)
         email_id=str(uuid.uuid4())
@@ -169,7 +175,7 @@ def install(app,provider,session,enabled,root,failure):
                 reply_route(sender['email'],config.reply_to),reply_route(sender['email'],config.reply_to,True)):
             raise failure('EMAIL_REVIEW_EXPIRED',409)
         if not memory_lock.acquire(False):raise failure('EMAIL_PREVIEW_BUSY',429)
-        try:r,_,raw=source(rec,kind,packet['document_id'],True)
+        try:r,_,raw,_=source(rec,kind,packet['document_id'],True)
         finally:memory_lock.release()
         test=bool(config.test_mode or kind=='invoice' and r.get('is_test',False))
         if test!=packet['test_delivery'] or test and (packet.get('to_recipients')!=[config.test_to] or packet.get('cc_recipients')):raise failure('EMAIL_REVIEW_EXPIRED',409)
