@@ -10,3 +10,5 @@ This branch adds the Inventory search and item-detail screens to the existing fi
 4. Sign in with an existing fictional staging administrator. Open **Inventory · scanner test**, focus **Scan barcode or search**, then scan the same label used in the offline test. The screen should open **Mug / White 11 oz**, show 21 each, and confirm **Stock count unchanged**. Repeat the scan to check consistency. You can download the label from the item page.
 
 No production deployment, database change, cost increase, new account, or stock count is needed for this test. To remove the test later, switch only the staging app back to its prior branch and redeploy.
+
+If startup fails, the deploy log reports a fixed `STAGING_…` code that distinguishes authentication, connection, certificate, database readiness, and other startup errors. No credentials, addresses, or raw exceptions are printed. A subsequent health-check connection refusal is expected when startup has already stopped.

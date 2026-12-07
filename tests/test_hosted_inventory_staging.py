@@ -1,5 +1,6 @@
 """Run the real staging HTTP routes with fictional sessions and no database."""
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -7,9 +8,11 @@ import sys
 import threading
 import unittest
 from unittest.mock import patch
+from contextlib import redirect_stderr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from cloud_server import COOKIE, PilotServer
+import cloud_main
 from inventory_staging import ITEM
 
 
@@ -95,6 +98,35 @@ class InventoryLookup(unittest.TestCase):
         self.server.inventory_lookup = False
         self.assertNotIn('inventory_staging', self.data('/healthz'))
         self.assertEqual(self.request('/inventory')[0], 404)
+
+
+class StartupDiagnostics(unittest.TestCase):
+    def test_classifications(self):
+        for phase, reason, expected in (
+            ('DATABASE', 'FATAL: password authentication failed', 'STAGING_DB_AUTHENTICATION_FAILED'),
+            ('DATABASE', 'FATAL: Tenant or user not found', 'STAGING_DB_POOLER_PROJECT_OR_USER_NOT_FOUND'),
+            ('DATABASE', 'SSL error: certificate verify failed', 'STAGING_DB_TLS_FAILED'),
+            ('DATABASE', 'the database system is starting up', 'STAGING_DB_NOT_READY'),
+            ('DATABASE', 'connection timeout expired', 'STAGING_DB_CONNECTION_TIMED_OUT'),
+            ('DATABASE', 'connection refused', 'STAGING_DB_HOST_UNREACHABLE'),
+            ('DATABASE', 'unexpected error', 'STAGING_DB_CONNECTION_OR_QUERY_FAILED'),
+            ('HTTP', 'test', 'STAGING_HTTP_STARTUP_ERROR'),
+            ('STORAGE', 'test', 'STAGING_STORAGE_CONFIGURATION_ERROR'),
+        ):
+            with self.subTest(phase=phase, reason=reason):
+                self.assertEqual(cloud_main.startup_failure_code(phase, RuntimeError(reason)), expected)
+
+    def test_main_fails_closed_and_does_not_emit_private_exception_data(self):
+        out = io.StringIO()
+        with patch.object(cloud_main, 'required_environment', return_value=('https://fixture.invalid', 'DSN', 'ca', b'k'*32)), \
+             patch.object(cloud_main, 'decode_certificate'), patch.object(cloud_main, 'write_ephemeral_certificate', return_value=None), \
+             patch.object(cloud_main, 'StaffStore'), \
+             patch.object(cloud_main, 'verify_only_fictional_data', side_effect=RuntimeError('password authentication failed - SENSITIVE_FIXTURE_VALUE')), \
+             patch('cloud_server.run') as run, redirect_stderr(out), self.assertRaises(SystemExit) as raised:
+            cloud_main.main()
+        self.assertEqual(raised.exception.code, 1)
+        self.assertEqual(out.getvalue(), 'CLOUD STAGING STOPPED: STAGING_DB_AUTHENTICATION_FAILED\n')
+        run.assert_not_called()
 
 
 if __name__ == '__main__':
