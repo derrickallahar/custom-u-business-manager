@@ -9,6 +9,7 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.parse import urlsplit
 import hashlib, hmac, json, os
+import inventory_staging
 from private_storage import validate_upload, MAX_BYTES
 from pilot_core import PilotError, SCHEMA, positive_id
 from staff_auth import StaffStore, _current_actor, role_allowed
@@ -33,6 +34,8 @@ class PilotServer(ThreadingHTTPServer):
             raise ValueError("HTTPS_PUBLIC_ORIGIN_REQUIRED")
         self.public_origin="https://"+parsed.netloc.lower()
         self.public_host=parsed.netloc.lower()
+        self.inventory_lookup=(os.getenv('CUSTOMU_STAGING_ONLY')=='YES_FICTIONAL_ONLY' and
+                               os.getenv('CUSTOMU_ENABLE_CLOUD')=='RUN_FICTIONAL_PILOT')
         super().__init__(address,Handler)
         self.store=store
         self.storage=storage
@@ -108,7 +111,9 @@ class Handler(BaseHTTPRequestHandler):
             raise PilotError('ACCESS_DENIED',403)
     def do_GET(self):
         if self.path_only() == '/healthz':
-            return self.json({'status':'ok','mode':'fictional-staging'})
+            state={'status':'ok','mode':'fictional-staging'}
+            if self.server.inventory_lookup:state['inventory_staging']='lookup-only'
+            return self.json(state)
         if self.path_only() == '/robots.txt':
             data=b'User-agent: *\nDisallow: /\n'
             self.send_headers(mime='text/plain; charset=utf-8',length=len(data))
@@ -124,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             user=self.user()
             if not user:raise PilotError('LOGIN_REQUIRED',401)
+            if self.server.inventory_lookup and inventory_staging.route(path):
+                return inventory_staging.get(self,path,self.path,user)
             if path in ('/history', '/history.js', '/api/history-preview', '/api/history') or path.startswith('/api/history/'):
                 self.authorized(user,'staff')
                 if path in ('/api/history','/api/history-preview'):
@@ -234,6 +241,9 @@ class Handler(BaseHTTPRequestHandler):
                     'Set-Cookie':f'{COOKIE}={token}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800'})
             user=self.user()
             if not user:raise PilotError('LOGIN_REQUIRED',401)
+            if self.server.inventory_lookup and inventory_staging.route(path):
+                self.authorized(user,'staff')
+                raise PilotError('INVENTORY_STAGING_READ_ONLY',405)
             if path=='/api/history' or path.startswith('/api/history/'):
                 self.authorized(user,'staff')
                 raise PilotError('HISTORY_READ_ONLY',405)

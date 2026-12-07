@@ -5,7 +5,7 @@ const TAB_PERM={overview:'jobs.view',customers:'customers.view',products:'produc
     catalogs:'catalogs.view',quotes:'quotes.view',invoices:'invoices.view',jobs:'jobs.view',files:'files.view'};
 const permit=key=>!!(state.me?.permissions?.[key]);
 const allowed=tab=>!!state.me && (['staff','security'].includes(tab)?state.me.role==='admin':permit(TAB_PERM[tab]));
-function showRole(){const historyLink=$('historyPreviewLink');if(historyLink)historyLink.hidden=state.me?.role!=='admin';document.querySelectorAll('[data-tab]').forEach(b=>b.hidden=!allowed(b.dataset.tab));
+function showRole(){const historyLink=$('historyPreviewLink');if(historyLink)historyLink.hidden=state.me?.role!=='admin';const inventoryLink=$('inventoryStagingLink');if(inventoryLink)inventoryLink.hidden=state.me?.role!=='admin';document.querySelectorAll('[data-tab]').forEach(b=>b.hidden=!allowed(b.dataset.tab));
   $('staffIdentity').textContent=state.me?`${state.me.full_name} · ${state.me.role.toUpperCase()}`:'NOT SIGNED IN'}
 state.permissionCatalog=null;state.permissionDetail=null;
 
