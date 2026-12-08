@@ -3,6 +3,7 @@ from datetime import datetime,timezone
 from flask import request,jsonify,make_response
 from workspace_codec import parse,encrypt,passphrase_bytes,MAX_BYTES
 from hr_rules import shift_totals,validate_hr
+from attendance_rules import weekly_attendance
 import device_access
 import threading
 from contextlib import contextmanager
@@ -32,6 +33,7 @@ def install(app,provider,session,enabled,root,failure):
         result=rpc({'op':'view','from':request.args.get('from',''),'to':request.args.get('to','')})
         for row in result['records']:
             if row['kind']=='shift':row['totals']=shift_totals(row['data'],result['now'])
+        result['weekly_attendance']=weekly_attendance(result['records'],result['user_id'],result['admin'],request.args.get('from',''),request.args.get('to',''))
         value=device_access.digest()
         result['current_device_id']=next((r['id'] for r in result['records'] if r['kind']=='device' and r['data']['digest']==value),None)
         result['mobile']=device_access.mobile()
