@@ -44,3 +44,31 @@ def attendance(data,as_of):
       'included_early_minutes':int(early//60),'unresolved_early_minutes':int((max(raw_early,reported) if report else unclassified)//60) if unresolved else 0,
       'above_eight_hours_minutes':max(0,minutes-480),
       'payroll_review': 'Unresolved attendance - review before payroll' if long or unresolved else 'Open shift - provisional' if data['state']=='in' else 'Attendance ready for payroll review; pay rules not calculated'}
+
+def weekly_attendance(records, user_id, admin, date_from, date_to):
+    """Read-only weekly aggregates over the selected Nassau dates."""
+    from datetime import date
+    weeks={}
+    for row in records:
+        if row['kind']!='shift' or (not admin and row['employee_id']!=user_id):
+            continue
+        d=row['data']
+        if not date_from<=d['day']<=date_to:
+            continue
+        day=date.fromisoformat(d['day'])
+        monday=day-timedelta(days=day.weekday())
+        key=(row['employee_id'],monday.isoformat())
+        week=weeks.setdefault(key,{'employee_id':row['employee_id'],'week_start':key[1],
+            'week_end':(monday+timedelta(days=6)).isoformat(),'worked_minutes':0,'late_minutes':0,'review':False})
+        totals=row['totals']
+        week['worked_minutes']+=totals['worked_minutes']
+        week['review']|=bool(totals['needs_review'] or totals['provisional'])
+        pairs=[d['correction']] if d.get('correction') else d['intervals']
+        if day.weekday()>=5 or not pairs or (d.get('correction') and stamp(pairs[0]['in'])==stamp(pairs[0]['out'])):
+            continue
+        arrival=stamp(pairs[0]['in'])
+        report=d.get('early_report') or {}
+        if not d.get('correction') and report.get('kind')=='work' and (report.get('review') or {}).get('decision')=='confirmed':
+            arrival=min([arrival]+[stamp(p['in']) for p in report['intervals']])
+        week['late_minutes']+=max(0,int((arrival-stamp(d['scheduled_start'])).total_seconds()//60))
+    return sorted(weeks.values(),key=lambda w:(w['week_start'],w['employee_id']),reverse=True)
