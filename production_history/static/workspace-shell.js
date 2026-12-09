@@ -28,6 +28,7 @@
       ['People',[['HR & time clock','/hr','◷',enabled],['Onboarding','/hr/onboarding','✓',enabled&&session.onboarding_enabled===true],['Payroll & payslips','/hr/payroll','▣',enabled&&session.payroll_enabled===true],['Team hub','/team','▤',enabled]]],
       ['Products & proposals',[
         ['Products & pricing','/products','◈',enabled&&can('products.view')],
+        ['Inventory','/inventory','▦',enabled&&can('inventory.view')],
         ['Client mockups','/mockups','▣',enabled&&can('products.view')&&can('customers.view')],
         ['Digital proofs','/proofs','▧',enabled&&can('products.view')&&can('customers.view')],
         ['Client catalogues','/catalogues','▤',enabled&&can('products.view')&&can('customers.view')]]],

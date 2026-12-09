@@ -211,7 +211,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     def unexpected(e):return jsonify(error='REQUEST_FAILED'),503
     @app.get('/healthz')
     def health():return jsonify(status='ok',service='production-staff-102',payment_receipt_format='stamped-invoice',
-                                payment_receipt_greeting='named-contact',document_email_templates='your-project')
+                                payment_receipt_greeting='named-contact',document_email_templates='your-project',
+                                inventory='stock-ledger' if crm_enabled else 'disabled')
     @app.get('/')
     def index():return app.response_class((ROOT/'static/index.html').read_bytes(),mimetype='text/html')
     @app.get('/app.js')
@@ -328,6 +329,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_statements(app,provider,session,crm_enabled,ROOT,Failure)
     from staff_api import install as install_staff
     install_staff(app,provider,session,crm_enabled,ROOT,Failure)
+    from inventory_api import install as install_inventory
+    install_inventory(app,provider,session,crm_enabled,ROOT,Failure)
     from quote_response_api import install as install_quote_responses
     install_quote_responses(app,provider,session,crm_enabled,ROOT,Failure,origin)
     from proof_api import install as install_proofs
