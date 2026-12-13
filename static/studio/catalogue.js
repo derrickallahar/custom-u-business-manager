@@ -118,10 +118,34 @@ function clientCatalogue(root,doc,actions={}){
         const choose=el('select','hideprint');choose.setAttribute('aria-label','Option for '+r.name);
         for(const v of g.variants)choose.add(new Option(v.colour+' · '+v.finish+' · '+v.placement,v.id));
         choose.value=r.id;
-        choose.onchange=()=>{
-          g.item=g.variants.find(i=>i.id===choose.value);name.textContent=g.item.name;photo.src=g.item.photo;photo.alt=g.item.name+' · '+g.item.colour;refresh();
-        };
-        body.append(choose);
+        function pickVariant(v){
+          choose.value=v.id;g.item=v;name.textContent=v.name;
+          photo.src=v.photo;photo.alt=v.name+' · '+v.colour+' · '+v.finish;
+          refresh();
+        }
+        choose.onchange=()=>pickVariant(g.variants.find(i=>i.id===choose.value));
+        const compare=button('Compare options',()=>{
+          if(!qty(g.count)){g.input.reportValidity();return}
+          const dialog=el('dialog','compare'),title=div('split'),variants=div('variants');
+          dialog.setAttribute('aria-label','Compare options for '+g.item.name);
+          title.append(el('h2','','Compare options'),button('Close',()=>dialog.close(),'slim'));
+          dialog.append(title,div('subtext',g.count+' units · Unit prices before VAT'),variants);
+          for(const v of g.variants){
+            const {price,net,tax}=calc({item:v,count:g.count});
+            const selected=v===g.item&&g.select;
+            const option=div('variant');
+            const pick=button(selected?'Selected':'Choose this option',()=>{
+              g.select=g.box.checked=true;pickVariant(v);dialog.close();
+            },selected?'primary':'');
+            pick.setAttribute('aria-pressed',String(selected));
+            option.append(preview(v),el('b','',v.name),div('subtext',v.colour+' · '+v.finish+' · '+v.placement),
+              el('strong','',money(price)+' each'),div('subtext',money(net+tax)+' incl. VAT'),pick);
+            variants.append(option);
+          }
+          dialog.onclose=()=>dialog.remove();
+          root.append(dialog);dialog.showModal();
+        },'slim');
+        body.append(choose,compare);
       }
       const row=div('split'),cost=el('strong'),input=el('input'),label=el('label','line','Qty');
       Object.assign(input,{type:'number',min:'1',max:'10000',step:'1',value:g.count});input.setAttribute('aria-label','Quantity for '+r.name);

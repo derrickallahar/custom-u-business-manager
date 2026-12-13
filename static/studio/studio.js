@@ -2,7 +2,7 @@
 (() => {
   const $=id=>document.getElementById(id), M=window.StudioModels;
   const hosted=document.body.dataset.mode==='hosted';
-  const uid=()=>crypto.randomUUID(), byID=/^[a-f0-9-]{36}$/;
+  const uid=()=>crypto.randomUUID(), byID=/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
   const products={
     tumbler:['20 oz tumbler','Insulated stainless steel with a slide lid.','Silver engraving','Front',2600,2350,2200],
     journal:['A5 journal','Soft-touch cover with an elastic closure.','UV print','Cover centre',1550,1400,1250],
@@ -100,6 +100,15 @@
       use.append(tile);logos.append(use);
     }
     $('library').hidden=logos.children.length===0;
+    const spare=Object.keys(project.assets).filter(k=>project.assets[k].art&&!project.rows.some(r=>r.logo===k));
+    if(spare.length){
+      const remove=button('Remove unused logos',()=>{
+        if(!confirm('Remove '+spare.length+' unused logo(s) from this project?'))return;
+        for(const k of spare){photos.delete(k);photos.delete(k+'-clear');delete project.assets[k]}
+        dirty=true;artwork();tell('Unused logos removed from this project.');
+      });
+      remove.className='slim';logos.append(remove);
+    }
     $('bg-row').hidden=!img;$('knockout').checked=active.removeWhite;
   }
   function thumb(row){
@@ -215,8 +224,8 @@
     for(const [key,a] of Object.entries(project.assets))if(a.art===art&&a.b64===b64)return key;
     const keys=Object.keys(project.assets);
     if(keys.length>=24){
-      const unused=keys.find(k=>!project.rows.some(r=>r.logo===k||r.photo===k));
-      ensure(unused,'Remove an unused option before adding more images.');
+      const unused=keys.find(k=>!project.assets[k].art&&!project.rows.some(r=>r.photo===k));
+      ensure(unused,'Remove unused logos or options before adding more images.');
       photos.delete(unused);photos.delete(unused+'-clear');delete project.assets[unused];
     }
     project.assets[id]={art,b64};photos.set(id,cv);return id;
@@ -339,6 +348,7 @@
   };
   function projectFile(){
     const keys=new Set(project.rows.flatMap(r=>[r.photo,r.logo]).filter(Boolean));
+    for(const [key,asset] of Object.entries(project.assets))if(asset.art)keys.add(key);
     return {...project,assets:Object.fromEntries([...keys].map(key=>[key,project.assets[key]]))}
   }
   $('save').onclick=safe(()=>{
@@ -352,6 +362,12 @@
     ensure(d.version===2&&byID.test(d.revision)&&Array.isArray(d.rows)&&d.rows.length&&d.rows.length<=12&&d.assets&&typeof d.assets==='object');
     const validText=(v,n,blank=false)=>typeof v==='string'&&v.length<=n&&(blank||v.trim().length);
     ensure(validText(d.title,120)&&validText(d.client,100)&&validText(d.intro,340,true));
+    ensure(!Array.isArray(d.assets)&&Object.keys(d.assets).length<=24);
+    for(const [key,a] of Object.entries(d.assets)){
+      ensure(byID.test(key)&&typeof a?.art==='boolean'&&typeof a.b64==='string'&&a.b64.length<14000000);
+      const raw=Uint8Array.from(atob(a.b64),c=>c.charCodeAt(0));
+      map.set(key,await trim(new Blob([raw],{type:a.art?'image/png':'image/webp'}),a.art));
+    }
     for(const r of d.rows){
       ensure(byID.test(r.id)&&!ids.has(r.id)&&byID.test(r.group)&&Object.hasOwn(products,r.kind)&&finishes.includes(r.finish)&&Object.values(M.swatches).includes(r.color));
       ids.add(r.id);
@@ -360,14 +376,9 @@
       ensure(Array.isArray(r.rates)&&r.rates.length===3&&r.rates.every((p,i)=>p[0]===[1,50,100][i]&&Number.isInteger(p[1])&&p[1]>=0&&p[1]<10000000));
       for(const [k,[,min,max]] of Object.entries({...sliders,turn:['',-180,180]}))ensure((k==='scale'?Number.isFinite(r[k]):Number.isInteger(r[k]))&&r[k]>=min&&r[k]<=max);
       ensure(typeof r.include==='boolean'&&typeof r.removeWhite==='boolean'&&typeof r.logo==='string'&&typeof r.photo==='string'&&!!r.photo===(r.kind==='photo'));
-      for(const key of [r.photo,r.logo].filter(Boolean)){
-        const a=d.assets[key];ensure(byID.test(key)&&a?.art===(key===r.logo)&&typeof a.b64==='string'&&a.b64.length<14000000);
-        if(!map.has(key)){
-          const raw=Uint8Array.from(atob(a.b64),c=>c.charCodeAt(0));
-          map.set(key,await trim(new Blob([raw],{type:a.art?'image/png':'image/webp'}),a.art));
-        }
-      }
-      if(r.removeWhite)map.set(r.logo+'-clear',cutout(map.get(r.logo),true));
+      if(r.photo)ensure(map.has(r.photo)&&d.assets[r.photo]?.art===false);
+      if(r.logo)ensure(map.has(r.logo)&&d.assets[r.logo]?.art===true);
+      if(r.removeWhite&&!map.has(r.logo+'-clear')){ensure(r.logo);map.set(r.logo+'-clear',cutout(map.get(r.logo),true))}
     }
     if(dirty&&!confirm('Replace the unsaved project?'))return;
     photos.clear();for(const [k,v] of map)photos.set(k,v);

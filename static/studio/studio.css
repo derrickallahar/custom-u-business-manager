@@ -120,6 +120,13 @@ dialog::backdrop{background:#13233460;backdrop-filter:blur(3px)}
 .offer-body input[type=number]{padding:7px;width:85px;margin:0}
 .offer-body p{font-size:13px;color:var(--muted)}
 .offer-body strong{font-size:18px}
+.compare{width:min(760px,96%);padding:clamp(12px,2vw,24px);max-height:94dvh}
+.compare>.subtext{margin:4px 0 16px}
+.variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(9px,2vw,18px)}
+.variant{display:flex;flex-direction:column;gap:6px;overflow-wrap:anywhere}
+.variant img{border-radius:9px;aspect-ratio:1;background:var(--sand)}
+.variant strong{margin-top:auto;padding-top:5px;font-size:16px}
+.variant button{margin-top:5px}
 .reader-foot{padding:18px 30px;border-top:1px solid var(--line);background:#fbfbfa;flex-wrap:wrap}
 .reader-foot strong{font-size:21px;display:block;letter-spacing:-.5px}
 .quote-main{padding:0 30px 28px}
@@ -162,7 +169,7 @@ dialog::backdrop{background:#13233460;backdrop-filter:blur(3px)}
 @media print{
  @page{size:letter landscape;margin:11mm}
  body{background:white}
- .mast,.utility,#editor,#sharing,#client-actions,dialog,.catalogue-tools,.reader button,.reader input,.reader select,.reader .hideprint,.reader-foot .actions{display:none!important}
+ .mast,.utility,#editor,#sharing,#client-actions,dialog,.catalogue-tools,.reader button,.reader input,.reader select,.reader .hideprint,.reader-foot .actions,.offer-body label.line{display:none!important}
  .reader,.frame,.site{margin:0;width:100%;border:0}
  .cover,.reader-note,.reader-foot,.quote-main{padding:12px 5px}
  .cover h1{font-size:30px}
@@ -176,7 +183,7 @@ dialog::backdrop{background:#13233460;backdrop-filter:blur(3px)}
 }
 
 #logos{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-#logos button{width:50px;padding:3px;background:#38434e;border:2px solid transparent}
+#logos button:not(.slim){width:50px;padding:3px;background:#38434e;border:2px solid transparent}
 #logos button[aria-pressed=true]{border-color:#b72030}
 #logos canvas{height:32px;width:100%;object-fit:contain}
 @media(min-width:1111px){

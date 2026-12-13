@@ -7,7 +7,7 @@ This pilot uses fictional products and prices. It runs in the existing staging P
 1. Sign in to the fictional pilot as a test administrator and open **Mockup Studio 2.0 & catalogues** from the sidebar.
 2. Start with the guest gifts collection. Drag the artwork, turn the tumbler, compare finishes or apply a sample logo to all products. Use **Show print area** to check placement. Physical widths and finishes are estimates. Check the original art and actual stock before any production work.
 3. Tick the options to show, review **Edit pricing** and use **Save project** to keep a private editable copy. The optional pilot product picker reads sample selling prices. It never modifies products.
-4. Open **Preview catalogue**. Choose a finish and quantity, compare the selling prices and review the draft with sample VAT. Print or save as PDF using the browser.
+4. Open **Preview catalogue**. Choose a quantity and use **Compare options** to see both tumbler finishes and their prices side by side. Pick a finish and review the draft with sample VAT. Print or save as PDF using the browser.
 5. To simulate a customer, choose **Private link** then **Create 2-hour link**. Open the link in a separate private window, change a selection, review the draft and choose **Return selection**.
 6. In the staff window, use **Refresh responses**, **Review latest selection**, then **Save test draft**. The temporary draft appears under **Quotes** for the creating administrator. The pilot cannot convert a Studio draft into a job, invoice, order or email. Revoke the link when finished.
 
