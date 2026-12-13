@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import hashlib, hmac, json, os
 import inventory_staging
+import studio_staging
 from private_storage import validate_upload, MAX_BYTES
 from pilot_core import PilotError, SCHEMA, positive_id
 from staff_auth import StaffStore, _current_actor, role_allowed
@@ -36,11 +37,19 @@ class PilotServer(ThreadingHTTPServer):
         self.public_host=parsed.netloc.lower()
         self.inventory_lookup=(os.getenv('CUSTOMU_STAGING_ONLY')=='YES_FICTIONAL_ONLY' and
                                os.getenv('CUSTOMU_ENABLE_CLOUD')=='RUN_FICTIONAL_PILOT')
+        self.studio = studio_staging.Studio() if self.inventory_lookup else None
         super().__init__(address,Handler)
         self.store=store
         self.storage=storage
         from history_archive import Archive
         self.history=Archive(storage)
+
+    def service_actions(self):
+        super().service_actions()
+        if self.studio:
+            with self.studio.lock:
+                self.studio.prune()
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version='CustomUCloudStaging/0.8.9'
@@ -51,6 +60,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type',mime)
         self.send_header('Content-Length',str(length))
+        studio_policy = "; img-src 'self' data: blob:" if self.path_only().startswith('/studio') else ""
         for k,v in {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
                     'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer',
                     'Cross-Origin-Resource-Policy':'same-origin',
@@ -58,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
                     'Permissions-Policy':'camera=(), microphone=(), geolocation=()',
                     'X-Robots-Tag':'noindex, nofollow, noarchive',
                     'Vary':'Cookie',
-                    'Content-Security-Policy':"default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"}.items():
+                    'Content-Security-Policy':"default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'"+studio_policy}.items():
             self.send_header(k,v)
         if extra:
             for k,v in extra.items():self.send_header(k,v)
@@ -113,6 +123,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path_only() == '/healthz':
             state={'status':'ok','mode':'fictional-staging'}
             if self.server.inventory_lookup:state['inventory_staging']='lookup-only'
+            if self.server.studio: state['studio_staging']='mockups-2.0'
             return self.json(state)
         if self.path_only() == '/robots.txt':
             data=b'User-agent: *\nDisallow: /\n'
@@ -126,9 +137,13 @@ class Handler(BaseHTTPRequestHandler):
             mime={'index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','style.css':'text/css; charset=utf-8'}[name]
             data=(ROOT/'static'/name).read_bytes()
             self.send_headers(mime=mime,length=len(data));self.wfile.write(data);return
+        if self.server.studio and path in studio_staging.READER:
+            return studio_staging.asset(self,path)
         try:
             user=self.user()
             if not user:raise PilotError('LOGIN_REQUIRED',401)
+            if self.server.studio and (path=='/studio' or path.startswith('/studio/')):
+                return self.server.studio.get(self,path,user)
             if self.server.inventory_lookup and inventory_staging.route(path):
                 return inventory_staging.get(self,path,self.path,user)
             if path in ('/history', '/history.js', '/api/history-preview', '/api/history') or path.startswith('/api/history/'):
@@ -232,6 +247,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.fail('JSON_CONTENT_TYPE_REQUIRED',415)
         try:
             path=self.path_only()
+            if self.server.studio and path in studio_staging.REVIEW_ACTIONS:
+                return self.json(self.server.studio.post(path,self.json_body(8192)))
+            if self.server.studio and path in studio_staging.STAFF_ACTIONS:
+                user=self.user()
+                if not user:raise PilotError('LOGIN_REQUIRED',401)
+                self.authorized(user,'staff')
+                if not self.csrf_ok():raise PilotError('CSRF_REJECTED',403)
+                self.authorized(user,'catalogs.create')
+                if path=='/studio/draft':
+                    self.authorized(user,'quotes.create')
+                    self.authorized(user,'quotes.view')
+                return self.json(self.server.studio.post(path,self.json_body(studio_staging.MAX_PAYLOAD),user['id']))
             body=self.json_body(max_body=2_850_000 if path=='/api/private-files' else MAX_BODY)
             if path=='/api/login':
                 user=self.server.store.login(body.get('email'),body.get('password'))

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mockup Studio 2.0 · Custom U</title>
+<link rel="stylesheet" href="/studio/studio.css">
+<script defer src="/studio/models.js"></script>
+<script defer src="/studio/catalogue.js"></script>
+<script defer src="/studio/studio.js"></script></head>
+<body data-mode="hosted"><template id="cu-brand"><!--BRAND--></template>
+<header class="mast">
+  <div class="frame bar"><div class="brand"><span class="mark"></span><span class="stage">STAGING</span></div>
+    <nav aria-label="Design workflow"><button id="edit-tab" aria-pressed="true">Mockup Studio <small>2.0</small></button><button id="catalogue-tab">Interactive catalogue</button></nav>
+    <div class="actions"><button id="open" class="plain">Open project</button><button id="save" class="outline">Save project</button></div>
+  </div>
+</header>
+<main class="frame">
+  <div class="utility"><div><a href="/" id="home" hidden>← Business Manager</a> <span id="workspace-name">Fictional samples only</span></div><span id="notice" role="status" aria-live="polite">Ready for testing</span></div>
+  <section id="editor">
+    <div class="titlebar"><div><div class="eyebrow" id="client-kicker">Cove House · Nassau</div><h1 id="project-title">Guest welcome gifts</h1></div>
+      <div class="line"><button id="details">Collection details</button><button class="primary" id="preview">Preview catalogue →</button></div>
+    </div>
+    <div id="workbench">
+      <aside class="box products">
+        <div class="split"><h2>Products</h2><span id="included" class="counter"></span></div>
+        <div id="products"></div>
+        <button class="wide" id="new-photo">＋ Product photo</button>
+        <button class="wide plain" id="new-model">＋ Add a model</button>
+        <div class="subtext">Tick products to include them in the catalogue.</div>
+      </aside>
+      <section class="box stage-area">
+        <div class="split stage-title"><h2 id="item-title"></h2><button id="duplicate" class="slim">Add variation</button></div>
+        <div class="canvas-wrap">
+          <canvas width="920" height="920" id="display" aria-label="Product mockup. Drag the logo to position or use the controls."></canvas>
+          <button id="guide" aria-pressed="false">Show print area</button>
+          <span id="drag">Drag to position logo</span>
+        </div>
+        <div class="sliders" id="turntable"><label for="turn">Rotate tumbler</label><input type="range" min="-180" max="180" id="turn" step="1"><output id="turn-label"></output><button id="front" class="slim">Front</button></div>
+        <div class="split image-tools"><button id="reset" class="plain">Reset placement</button><button id="download">Download PNG</button></div>
+        <p class="alert" id="warning" hidden></p>
+      </section>
+      <aside class="box controls">
+        <div class="split"><h2>Artwork</h2><button class="slim plain" id="sample">Sample logo</button></div>
+        <div class="logo-chooser"><canvas id="brand-art" width="190" height="126" aria-label="Current logo"></canvas><div><button class="wide" id="upload">Upload logo</button><div class="subtext" id="art-name">PNG, JPEG or WebP</div></div></div>
+        <button class="apply" id="apply">Apply logo to all products</button>
+        <div id="library" hidden><b>Project logos</b><div id="logos"></div></div>
+        <div id="bg-row" hidden><label class="check"><input type="checkbox" id="knockout"> Remove white background</label></div>
+        <hr>
+        <div id="color-row"><div class="split"><b>Product colour</b><span class="subtext" id="color-name"></span></div>
+        <div class="palette" id="colors" role="group" aria-label="Product colour"></div></div>
+        <label>Finish<select id="finish"></select></label>
+        <div class="split"><b>Placement</b><span class="subtext" id="size-hint"></span></div>
+        <div id="placement"></div>
+        <details id="advanced"><summary>Surface, lighting &amp; dimensions</summary><div id="surface"></div>
+          <label>Reference area width (in)<input id="inches" type="number" min="0.1" max="1200" step="0.01"></label>
+          <label>Target logo width (in)<input type="number" step="0.01" min="0.01" id="print-inch"></label>
+          <p class="subtext">Estimates use the dashed area. Verify the physical item and original art before production.</p>
+          <label id="backdrop-label">Background<select id="backdrop"><option>Sunlight</option><option>White</option></select></label>
+        </details>
+        <div class="split pricefoot"><div><span class="subtext">At 50 units · before VAT</span><strong id="rate"></strong></div><button id="edit-price">Edit pricing</button></div>
+      </aside>
+    </div>
+    <footer class="split"><span>Visual concepts only · Sample prices in BSD · No orders or emails</span><button id="delete" class="plain">Remove product</button></footer>
+  </section>
+  <section id="presentation" hidden>
+    <div class="actions wrap" id="client-actions"><button id="back">← Edit products</button><button id="import-choice">Load selection</button><button id="export-client">Export interactive file</button><button id="print">Print / PDF</button><button id="share" class="primary" hidden>Private link</button></div>
+    <div id="sharing" class="box" hidden></div>
+    <div id="catalogue"></div>
+  </section>
+</main>
+<dialog id="pop"><form id="dialog-body"><div class="split"><h2 id="dialog-title"></h2><button type="button" id="close" aria-label="Close">×</button></div><div id="fields"></div><div id="form-error" role="alert"></div><div class="actions"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok" type="submit">Save changes</button></div></form></dialog>
+<input type="file" id="pick" hidden>
+</body></html>
