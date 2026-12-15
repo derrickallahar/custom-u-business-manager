@@ -18,7 +18,10 @@ def install(app,provider,session,enabled,root,failure):
     def rpc(payload):
         rec,me=session()
         if not enabled:raise failure('CUSTOMERS_NOT_ENABLED',409)
-        result=parse(provider.call('/rest/v1/rpc/custom_u_hr_115',rec['token'],{'payload':payload},limit=4*1024*1024))
+        lieu=payload.get('op') in ('lieu_month','earn_lieu','use_lieu','cancel_lieu')
+        if lieu and me.get('role')!='admin':raise failure('ACCESS_DENIED',403)
+        endpoint='/rest/v1/rpc/custom_u_record_lieu_173' if lieu else '/rest/v1/rpc/custom_u_hr_115'
+        result=parse(provider.call(endpoint,rec['token'],{'payload':payload},limit=4*1024*1024))
         if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
         if 'error' in result:raise failure(result['error'],403 if result['error']=='ACCESS_DENIED' else 409)
         after=provider.access(rec['token'])
@@ -39,6 +42,9 @@ def install(app,provider,session,enabled,root,failure):
         result['mobile']=device_access.mobile()
         if result['admin']:result['approval_browser_prepared']=bool(value)
         return jsonify(result)
+    @app.get('/api/hr/lieu')
+    def hr_lieu_month():
+        return jsonify(rpc({'op':'lieu_month','employee_id':request.args.get('employee',''),'day':request.args.get('day','')}))
     @app.get('/api/hr/clock')
     def hr_clock():
         # Own attendance only; the shared sidebar never downloads other HR records.
@@ -77,7 +83,7 @@ def install(app,provider,session,enabled,root,failure):
     @app.post('/api/hr/action')
     def hr_action():
         request.max_content_length=64000;p=request.get_json()
-        if not isinstance(p,dict) or p.get('op') in ('device_save','device_check','view','clock_view','audit'):raise failure('INVALID_REQUEST',400)
+        if not isinstance(p,dict) or p.get('op') in ('device_save','device_check','view','clock_view','audit','lieu_month'):raise failure('INVALID_REQUEST',400)
         # Human correction fields are interpreted in the shop's timezone, not the browser's.
         if p.get('op') in ('shift_correct','shift_add'):
             from zoneinfo import ZoneInfo
