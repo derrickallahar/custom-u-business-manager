@@ -170,7 +170,13 @@ run(async()=>{const s=await api('/api/session');access102=s.me;if(!can102('invoi
 
 pricingPicker=window.CustomUPricingPicker?.mount({root:el('pricing-picker'),api,run,
  editable:(ignoreBusy=false)=>!!record&&itemsEditable()&&(record.status==='draft'||editingFinalised)&&can102('products.view')&&can102(editingFinalised?'invoices.amend':record.version?'invoices.edit':'invoices.create')&&(ignoreBusy||!busy),
- onAdd:line=>{const empty=readDirectLines();if(empty.length===1&&!empty[0].description&&!empty[0].unit_price&&!empty[0].finish&&!empty[0].placement)el('direct-lines').replaceChildren();if(el('direct-lines').children.length>=100)throw Error('An invoice can contain up to 100 items.');addDirectLine(line);dirtyNow();status('Priced item added. Save the draft to keep it.');}});
+ onAdd:(...lines)=>{
+  const current=readDirectLines(),blank=current.length===1&&!current[0].description&&!current[0].unit_price&&!current[0].finish&&!current[0].placement;
+  if((blank?0:current.length)+lines.length>100)throw Error('An invoice can contain up to 100 items including setup fees.');
+  if(blank)el('direct-lines').replaceChildren();
+  for(const line of lines)addDirectLine(line);
+  dirtyNow();status(lines.length===2?'Printing and setup fee added. Save the draft to keep them.':'Priced item added. Save the draft to keep it.');
+ }});
 
 window.CustomUShopVox?.mount({kind:'invoice',onChange:()=>run(async()=>{page=1;await list();}),onDenied:clearPrivate});
 

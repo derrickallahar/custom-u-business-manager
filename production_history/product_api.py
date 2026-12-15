@@ -6,6 +6,7 @@ from catalogue_pricing import calculate as calculate_catalogue
 import json
 import re
 import hashlib
+import uv_pricing
 from area_pricing import calculate as calculate_area, selected_product as selected_area_product
 
 
@@ -127,7 +128,10 @@ def install(app, provider, session, enabled, root, failure):
             raise failure('INVALID_PRICING_REQUEST', 400)
         result = rpc({'op': 'get', 'id': body['product_id']})
         try:
-            return jsonify(calculate_catalogue(body, result.get('data')))
+            product = result.get('data')
+            if product and uv_pricing.uses_ink(product):
+                return jsonify(uv_pricing.calculate(body, product, result.get('supplier')))
+            return jsonify(calculate_catalogue(body, product))
         except ValueError as error:
             raise failure(str(error), 400) from None
 
@@ -189,7 +193,7 @@ def install(app, provider, session, enabled, root, failure):
 
     @app.get('/api/products/<ident>')
     def product_detail(ident):
-        return jsonify(rpc({'op': 'get', 'id': ident}))
+        return jsonify(uv_pricing.staff_product(rpc({'op': 'get', 'id': ident})))
 
     @app.post('/api/products/save')
     def product_save():
@@ -197,4 +201,4 @@ def install(app, provider, session, enabled, root, failure):
         body = request.get_json()
         if not isinstance(body, dict) or set(body) not in ({'op', 'id', 'version', 'active', 'data'}, {'op', 'id', 'version', 'active', 'data','supplier','supplier_version'}) or body['op'] != 'save' or type(body['version']) is not int or type(body['active']) is not bool or 'supplier_version' in body and type(body['supplier_version']) is not int:
             raise failure('INVALID_REQUEST', 400)
-        return jsonify(rpc(body))
+        return jsonify(uv_pricing.staff_product(rpc(body)))

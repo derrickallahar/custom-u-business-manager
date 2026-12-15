@@ -135,6 +135,7 @@ function validatedSupplier(){
   if(k==='url'&&v){try{const u=new URL(v);if(u.protocol!=='https:'||u.username||u.password||u.port&&u.port!=='443'||/[\s\\<>"']/.test(v))throw Error();u.hash='';v=u.href;if(v.length>2048)throw Error();}catch{throw Error('Supplier URL: use a complete HTTPS link.');}}
   d[k]=v;
  }
+ if(el('pricing-mode').value==='uv'&&d.cost&&(d.currency!=='BSD'||Number(d.cost)<=0))throw Error('Supplier ink cost must be positive and in BSD. Leave it blank to enter a cost for each job.');
  if(d.cost&&!d.currency)throw Error('Enter the supplier currency when entering a supplier unit cost.');
  return d;
 }
@@ -219,12 +220,17 @@ run(async()=>{const r=await api('/api/session');me=r.me;if(!r.crm_enabled||!can(
 });
 
 function pricingControls(){
- const mode=el('pricing-mode').value,configured=mode!=='legacy';
+ const mode=el('pricing-mode').value,configured=mode!=='legacy',ink=mode==='uv';
+ el('supplier-cost-label').textContent=ink?'Default ink cost per mL (BSD, staff only)':'Supplier unit cost';
  el('pricing-settings').hidden=!configured;
  el('pricing-grid').hidden=!['grid','matrix'].includes(mode);el('pricing-add').hidden=mode==='matrix';
  el('p-unit_price').closest('label').hidden=['grid','matrix'].includes(mode);
- el('price-label').textContent=mode==='area'?'Rate per square foot (BSD, before VAT)':'Selling price (BSD, before VAT)';
- el('p-unit').disabled=busy||['area','grid','matrix'].includes(mode);
+ el('price-label').textContent=ink?'Minimum per printed item (BSD, before VAT)':mode==='area'?'Rate per square foot (BSD, before VAT)':'Selling price (BSD, before VAT)';
+ el('p-unit').disabled=busy||ink||['area','grid','matrix'].includes(mode);
+ if(ink){
+  el('pricing-help').textContent='In quotes and invoices, enter ink used per item and choose an optional setup fee. The default ink cost is in Internal reference. Volume pricing applies per printed item. Customers see the unit price and any setup fee.';
+  return;
+ }
  el('pricing-help').textContent=mode==='matrix'?'Edit the selling price for each combination. Quantity thresholds are minimum quantities. Below the first threshold, its rate applies. Blank and zero prices stay unavailable.':mode==='area'?'Quotes and invoices will ask for width, height, inches or feet, and number of pieces. The saved rate is per square foot.':mode==='grid'?'Each row is an exact option at a whole-run price. Put size, sides and finish in its customer-visible label. Blank or zero prices cannot be selected. No interpolation between quantities.':'Quotes and invoices will ask for a whole-number quantity. Use a custom item for fractional quantities.';
 }
 function priceOption(row={label:'',copies:'1',price:''}){
@@ -240,7 +246,10 @@ function priceOption(row={label:'',copies:'1',price:''}){
 function fillPricing(data){
  matrixPricing=data.pricing?.mode==='matrix'?JSON.parse(JSON.stringify(data.pricing)):null;
  el('pricing-mode').querySelector('[value=matrix]').disabled=!matrixPricing;
- el('pricing-mode').querySelector('[value=legacy]').disabled=!!data.pricing;el('pricing-mode').value=data.pricing?.mode||'legacy';el('pricing-minimum').value=data.pricing?.minimum??'';el('pricing-options').replaceChildren();
+ const option=el('pricing-mode').querySelector('[value=uv]');
+ option.disabled=option.hidden=!record?.uv_pricing;
+ el('pricing-mode').querySelector('[value=legacy]').disabled=!!data.pricing;
+ el('pricing-mode').value=record?.uv_pricing?.enabled?'uv':data.pricing?.mode||'legacy';el('pricing-minimum').value=data.pricing?.minimum??'';el('pricing-options').replaceChildren();
  if(matrixPricing){for(const [index,o] of matrixPricing.options.entries()){const label=document.createElement('label');label.textContent=o.values.map((v,i)=>matrixPricing.quantity_axis===i?'Quantity threshold '+v:v).join(' · ');const input=document.createElement('input');input.type='number';input.min='0';input.max='1000000';input.step='0.01';input.value=o.price;input.dataset.matrixIndex=String(index);label.append(input);el('pricing-options').append(label);}}
  else for(const o of data.pricing?.options||[])priceOption(o);pricingControls();
 }
@@ -254,7 +263,7 @@ function readPricing(){
   for(const input of el('pricing-options').querySelectorAll('[data-matrix-index]')){if(input.validity.badInput)throw Error('Enter a valid option price.');p.options[Number(input.dataset.matrixIndex)].price=normal(input.value.trim(),'Option price');}
   return p;
  }
- const p={mode,minimum:normal(minimum,'Minimum line price'),options:[]},seen=new Set();
+ const p={mode:mode==='uv'?'fixed':mode,minimum:normal(minimum,'Minimum line price'),options:[]},seen=new Set();
  if(mode==='grid')for(const box of el('pricing-options').children){
   const o=Object.fromEntries([...box.querySelectorAll('input')].map(i=>[i.dataset.option,i.value.trim()]));
   if(!o.label||o.label.length>100||/[\x00-\x1f\x7f]/.test(o.label)||seen.has(o.label.toLowerCase()))throw Error('Give every pricing option a different label.');
@@ -264,7 +273,23 @@ function readPricing(){
  }
  return p;
 }
-el('pricing-mode').onchange=()=>{const mode=el('pricing-mode').value;if(mode==='area')el('p-unit').value='Sqft';if(mode==='grid'){el('p-unit').value='Run';el('p-unit_price').value='';}pricingControls();dirty=true;};
+el('pricing-mode').onchange=()=>{
+ const mode=el('pricing-mode').value;
+ if(record?.uv_pricing){
+  const ink=mode==='uv';
+  if(ink||el('p-unit').value==='Print'){
+   el('p-unit_price').value=ink===record.uv_pricing.enabled?record.data.unit_price:'';
+   el('p-unit').value=ink?'Print':'Each';
+  }
+  if(ink){
+   if(!el('pricing-minimum').value)el('pricing-minimum').value='0';
+   if(!el('s-currency').value)el('s-currency').value='BSD';
+  }
+ }
+ if(mode==='area')el('p-unit').value='Sqft';
+ if(mode==='grid'){el('p-unit').value='Run';el('p-unit_price').value='';}
+ pricingControls();dirty=true;
+};
 el('pricing-add').onclick=()=>{try{priceOption();dirty=true;}catch(e){status(e.message,'error',true);}};
 // Only this create-only setup operation is retried. Product saves are never
 // automatically retried here. The database keeps existing IDs/codes/names.

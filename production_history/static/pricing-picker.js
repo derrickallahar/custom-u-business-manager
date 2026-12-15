@@ -11,21 +11,42 @@
    const lab=document.createElement('label');lab.textContent=label;
    const input=document.createElement(options?'select':'input');
    input.dataset.pricing=key;
+   if(['width','height','dimension_unit'].includes(key))lab.className='print-size';
    if(options)for(const [value,text] of options)input.append(new Option(text,value));
    else{input.type='number';input.min='0.001';input.max='100000';input.step='0.001';}
    fields[key]=input;lab.append(input);inputs.append(lab);
    input.oninput=input.onchange=()=>{revision++;result=null;message.textContent='Calculate again after changing the inputs.';update();};
    return input;
   }
+  const uvKeys=['ml_per_item','cost_per_ml','setup_fee'];
+  const inkMode=()=>!!product?.uv_pricing?.enabled;
   field('width','Width of one piece');field('height','Height of one piece');
   field('dimension_unit','Dimension units',[['in','Inches'],['ft','Feet']]);
   field('option','Priced option',[]);
   field('pieces','Quantity');fields.pieces.min='1';fields.pieces.max='1000000';fields.pieces.step='1';
+  field('ml_per_item','Ink per item (mL)');
+  field('cost_per_ml','Cost per mL (BSD)');
+  field('setup_fee','Setup fee (once)',[]);
+  for(const key of ['ml_per_item','cost_per_ml']){
+   const input=fields[key];
+   input.step=input.min='0.0001';input.inputMode='decimal';input.autocomplete='off';
+  }
+  fields.cost_per_ml.max='1000000';
+  fields.ml_per_item.placeholder='Enter ink usage';
   const calculate=document.createElement('button'),add=document.createElement('button'),close=document.createElement('button');
   for(const [b,text] of [[calculate,'Calculate price'],[add,'Add priced item'],[close,'Close pricing']]){b.type='button';b.textContent=text;root.append(b);}
   root.append(message);root.hidden=true;
-  function update(){for(const i of [...Object.values(fields),calculate,close])i.disabled=!editable();add.disabled=!editable()||!result;if(editable()&&focusPending)queueMicrotask(()=>{const field=product?.data.pricing.mode==='area'?fields.width:product?.data.pricing.mode==='grid'?fields.option:fields.pieces;if(focusPending&&product&&editable()&&!field.matches(':disabled')){focusPending=false;field.focus();}});}
-  function clear(){revision++;focusPending=false;product=null;result=null;root.hidden=true;title.textContent='';help.textContent='';message.textContent='';fields.option.replaceChildren();for(const k of Object.keys(fields))if(k.startsWith('axis')){fields[k].closest('label').remove();delete fields[k];}for(const k of ['width','height','pieces'])fields[k].value='';update();}
+  function update(){
+   const canEdit=editable();
+   for(const i of Object.values(fields))i.disabled=!canEdit||root.hidden||i.closest('label').hidden;
+   calculate.disabled=close.disabled=!canEdit;
+   add.disabled=!canEdit||!result;
+   if(canEdit&&focusPending)queueMicrotask(()=>{
+    const field=product?.data.pricing.mode==='area'?fields.width:product?.data.pricing.mode==='grid'?fields.option:fields.pieces;
+    if(focusPending&&product&&editable()&&!field.matches(':disabled')){focusPending=false;field.focus();}
+   });
+  }
+  function clear(){revision++;focusPending=false;product=null;result=null;root.hidden=true;title.textContent='';help.textContent='';message.textContent='';fields.option.replaceChildren();fields.setup_fee.replaceChildren();for(const k of Object.keys(fields))if(k.startsWith('axis')){fields[k].closest('label').remove();delete fields[k];}for(const k of ['width','height','pieces',...uvKeys])fields[k].value='';delete root.dataset.uv;update();}
   function matrixChoices(changed=-1){
    const p=product?.data.pricing;if(p?.mode!=='matrix')return;
    let choices=p.options.filter(o=>Number(o.price)>0);
@@ -39,7 +60,21 @@
    product=p;root.hidden=false;title.textContent=p.data.name;
    const mode=p.data.pricing.mode;
    help.textContent='Prices are before VAT. The complete calculated order is added as 1 Job; dimensions or copy counts are retained in the description. Edit those inputs here, then calculate.';
-   for(const k of ['width','height','dimension_unit'])fields[k].closest('label').hidden=mode!=='area';
+   const ink=inkMode();
+   for(const key of uvKeys)fields[key].closest('label').hidden=!ink;
+   for(const key of ['width','height','dimension_unit'])fields[key].closest('label').hidden=!ink&&mode!=='area';
+   fields.width.closest('label').firstChild.textContent=ink?'Print width (optional)':'Width of one piece';
+   fields.height.closest('label').firstChild.textContent=ink?'Print height (optional)':'Height of one piece';
+   if(ink){
+    root.dataset.uv='true';
+    title.textContent=p.data.name+' · Ink pricing';
+    help.textContent='Ink usage and cost stay private. Customers see the price per item and any setup fee. Optional dimensions appear on the document without changing the price.';
+    fields.cost_per_ml.value=p.uv_pricing.cost_per_ml;
+    for(const fee of p.uv_pricing.setup_fees)fields.setup_fee.append(new Option(fee==='0'?'No setup fee':'BSD '+fee+'.00',fee));
+    fields.setup_fee.value='0';
+   }
+   const order=ink?['pieces','setup_fee','ml_per_item','cost_per_ml','width','height','dimension_unit','option']:['width','height','dimension_unit','option','pieces',...uvKeys];
+   for(const key of order)inputs.append(fields[key].closest('label'));
    fields.option.closest('label').hidden=mode!=='grid';
    fields.dimension_unit.value='in';fields.pieces.value='1';
    if(mode==='matrix'){
@@ -47,22 +82,85 @@
     matrixChoices();help.textContent=p.data.pricing.basis==='quantity'?'Enter the actual order quantity. The rate changes at each minimum quantity threshold; VAT is added separately.':'Choose the product options and quantity. Prices are before VAT.';
    }
    if(mode==='grid')for(const o of p.data.pricing.options.filter(o=>Number(o.price)>0))fields.option.append(new Option(o.label+' · '+o.copies+' copies · BSD '+o.price+' per run',o.label));
-   fields.pieces.closest('label').firstChild.textContent=mode==='grid'||p.data.pricing.basis==='run'?'Number of runs':mode==='area'?'Number of pieces':'Quantity ('+p.data.unit+')';
-   message.textContent='Enter the order details and calculate the price.';focusPending=true;update();root.scrollIntoView?.({block:'nearest'});
+   fields.pieces.closest('label').firstChild.textContent=ink?'Quantity':mode==='grid'||p.data.pricing.basis==='run'?'Number of runs':mode==='area'?'Number of pieces':'Quantity ('+p.data.unit+')';
+   if(ink){
+    const retail=Math.max(Number(p.data.unit_price),Number(p.uv_pricing.retail_minimum)).toFixed(2);
+    message.textContent='Minimum per print before VAT · 1–9 items BSD '+retail+' · 10+ items BSD '+p.data.unit_price;
+   }else message.textContent='Enter the order details and calculate the price.';
+   focusPending=true;update();root.scrollIntoView?.({block:'nearest'});
   }
-  function body(){const p=product.data.pricing,mode=p.mode;return {product_id:product.id,version:product.version,width:mode==='area'?fields.width.value:'',height:mode==='area'?fields.height.value:'',dimension_unit:mode==='area'?fields.dimension_unit.value:'',pieces:fields.pieces.value,option:mode==='matrix'?JSON.stringify(p.axes.map((a,i)=>i===p.quantity_axis?'':fields['axis'+i].value)):mode==='grid'?fields.option.value:''};}
+  function body(){
+   if(inkMode()){
+    const b={product_id:product.id,version:product.version,source_version:product.uv_pricing.source_version};
+    for(const key of ['pieces',...uvKeys,'width','height','dimension_unit']){
+     const field=fields[key];
+     if(field.validity.badInput)throw Error('Check the numbers in the UV Printing fields.');
+     b[key]=field.value;
+    }
+    return b;
+   }
+   const p=product.data.pricing,mode=p.mode;return {product_id:product.id,version:product.version,width:mode==='area'?fields.width.value:'',height:mode==='area'?fields.height.value:'',dimension_unit:mode==='area'?fields.dimension_unit.value:'',pieces:fields.pieces.value,option:mode==='matrix'?JSON.stringify(p.axes.map((a,i)=>i===p.quantity_axis?'':fields['axis'+i].value)):mode==='grid'?fields.option.value:''};}
+  function verifyInk(r,b,current){
+   const lines=r.lines,fee=Number(b.setup_fee),line=lines?.[0],setup=lines?.[1];
+   const cents=value=>Math.round(Number(value)*100);
+   const cost=cents(line?.unit_price),taxRate=cents(current.data.vat_rate);
+   const printing=cost*Number(b.pieces),tax=n=>Math.floor((n*taxRate+5000)/10000);
+   return Array.isArray(lines)&&lines.length===(fee?2:1)&&line?.unit==='Each'&&line.quantity===b.pieces&&
+    Number.isSafeInteger(cost)&&cost>=cents(current.data.unit_price)&&
+    lines.every(l=>l.vat_rate===current.data.vat_rate&&l.discount_percent==='0')&&
+    (!fee||(setup?.unit==='Job'&&setup.quantity==='1'&&cents(setup.unit_price)===fee*100))&&
+    r.net_cents===printing+fee*100&&r.vat_cents===tax(printing)+tax(fee*100);
+  }
   async function price(){
    const start=revision,p=product,b=body(),current=(await api('/api/products/'+p.id)).data;
    if(start!==revision||product!==p)return null;
-   if(current.version!==p.version||!current.active){result=null;message.textContent='Product pricing changed. Search for this product again to review its current settings.';throw Error(message.textContent);}
+   if(current.version!==p.version||!current.active||current.uv_pricing?.source_version!==p.uv_pricing?.source_version){result=null;message.textContent='Product pricing changed. Search for this product again to review its current settings.';throw Error(message.textContent);}
    const r=await api('/api/products/configured-price',b);
    if(start!==revision||product!==p||!editable(true))return null;
-   if(r?.product_id!==p.id||r.version!==p.version||!Number.isSafeInteger(r.net_cents)||r.net_cents<=0||!Number.isSafeInteger(r.vat_cents)||r.vat_cents<0||r.total_cents!==r.net_cents+r.vat_cents||r.line?.quantity!=='1'||r.line?.unit!=='Job'||Number(r.line.unit_price)*100!==r.net_cents&&Math.round(Number(r.line.unit_price)*100)!==r.net_cents)throw Error('The price could not be verified. Calculate again.');
+   if(r?.product_id!==p.id||r.version!==p.version||!Number.isSafeInteger(r.net_cents)||r.net_cents<=0||!Number.isSafeInteger(r.vat_cents)||r.vat_cents<0||r.total_cents!==r.net_cents+r.vat_cents||
+      (inkMode()?!verifyInk(r,b,current):r.line?.quantity!=='1'||r.line?.unit!=='Job'||Math.round(Number(r.line.unit_price)*100)!==r.net_cents))throw Error('The price could not be verified. Calculate again.');
    return r;
   }
-  const show=r=>{result=r;message.textContent='BSD '+(r.net_cents/100).toFixed(2)+' before VAT + BSD '+(r.vat_cents/100).toFixed(2)+' VAT = BSD '+(r.total_cents/100).toFixed(2)+'.';update();};
-  calculate.onclick=()=>run(async()=>{if(!product||!editable(true))return;result=null;const r=await price();if(r)show(r);});
-  add.onclick=()=>run(async()=>{if(!result||!product||!editable(true))return;const previous=JSON.stringify(result),r=await price();if(!r)return;if(JSON.stringify(r)!==previous){show(r);message.textContent+=' Price changed; review it and click Add again.';return;}onAdd(r.line);clear();});
+  const amount=n=>'BSD '+(n/100).toFixed(2);
+  function show(r){
+   result=r;
+   let note='';
+   if(inkMode()){
+    const [print,fee]=r.lines;
+    note=print.quantity+' × BSD '+print.unit_price+' each'+(fee?' + BSD '+fee.unit_price+' setup':'')+' · '+r.total_ml+' mL total\n';
+    note+=r.minimum_applied?'Minimum applied · ':'Ink cost × '+r.multiplier+' · ';
+   }
+   message.textContent=note+amount(r.net_cents)+' before VAT + '+amount(r.vat_cents)+' VAT = '+amount(r.total_cents)+'.';
+   if(inkMode())message.scrollIntoView?.({block:'nearest'});
+   update();
+  }
+  function submit(adding){
+   return run(async()=>{
+    if(!product||!editable(true)||(adding&&!result))return;
+    const start=revision,previous=result;
+    result=null;
+    try{
+     const r=await price();
+     if(!r)return;
+     if(!adding){show(r);return;}
+     if(JSON.stringify(r)!==JSON.stringify(previous)){
+      show(r);message.textContent+=' Price changed. Review it and click Add again.';return;
+     }
+     if(inkMode())onAdd(...r.lines);else onAdd(r.line);
+     clear();
+    }catch(error){
+     if(start===revision&&product){message.textContent=error.message;update();}
+     throw error;
+    }
+   });
+  }
+  calculate.onclick=()=>submit(false);
+  add.onclick=()=>submit(true);
+  root.addEventListener('keydown',event=>{
+   if(inkMode()&&event.key==='Enter'&&event.target.tagName==='INPUT'){
+    event.preventDefault();if(!calculate.disabled)calculate.click();
+   }
+  });
   close.onclick=clear;
   return {open,clear,update};
  }
@@ -72,6 +170,10 @@
    INVALID_PRICING_REQUEST:'Review the selected product and pricing inputs, then calculate again.',
    INVALID_PRICING_QUANTITY:'Enter a whole-number quantity from 1 to 1,000,000.',
    INVALID_PRICING_DIMENSIONS:'Enter positive width and height, with at most three decimals, up to 100,000.',
+   INVALID_UV_USAGE:'Enter the ink used per printed item in mL, greater than 0 with up to four decimal places.',
+   INVALID_UV_COST:'Enter a positive ink cost in BSD per mL with up to four decimal places.',
+   INVALID_UV_SIZE:'Enter both print width and height or leave both blank. Use positive sizes with up to three decimal places.',
+   INVALID_UV_SETUP:'Select a setup fee from the list, or choose No setup fee.',
    INVALID_PRICING_TOTAL:'The calculated price is below one cent or exceeds BSD 1,000,000. Review the quantity and dimensions.',
    PRICING_DESCRIPTION_TOO_LONG:'Shorten the product description in Products, then select it again.'
   }};
