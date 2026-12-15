@@ -90,7 +90,17 @@ def install(app,provider,session,enabled,failure):
     @app.get('/api/admin-notifications')
     def admin_alert_list():
         rec,_=admin()
-        d=call(rec,{'op':'list'})
+        payload={'op':'list'}
+        if request.args:
+            if request.args.get('folder')!='read' or set(request.args)-{'folder','before'}:
+                raise failure('INVALID_REQUEST',400)
+            payload['folder']='read'
+            if 'before' in request.args:
+                before=request.args['before']
+                if not (before.isascii() and before.isdigit() and len(before)<=18 and before[0]!='0'):
+                    raise failure('INVALID_REQUEST',400)
+                payload['before']=before
+        d=call(rec,payload)
         d['email_available']=available(d.get('confirmed_email'))
         admin()
         return jsonify(d)

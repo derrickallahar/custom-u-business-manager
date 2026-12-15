@@ -37,7 +37,11 @@ const click=(w,txt)=>[...w.document.querySelectorAll('button')].find(b=>b.textCo
  assert.match(q('#cu-admin-alerts').textContent,/Admin notifications · 1 unread.*<Staff>.*<Course>.*100%/s);
  assert.equal(q('#cu-admin-alerts').querySelector('script'),null);
  assert.equal(q('a[href*="results=1"]').getAttribute('href'),'/hr/training/'+id+'?results=1');
+ assert.equal(q('a[href*="view=requests"]'),null);
+ click(w,'Read');await flush();
  assert.match(q('a[href*="view=requests"]').getAttribute('href'),/date=2026-12-03/);
+ assert.equal(q('a[href*="results=1"]'),null);
+ click(w,'Unread');await flush();assert.deepEqual(calls,[]);
  click(w,'Mark read');await flush();assert.deepEqual(calls[0],{op:'seen',id:'5'});assert.match(q('#cu-admin-alert-status')?.textContent||q('[role=status]').textContent,/marked read/);
  q('#cu-admin-alert-email').click();await flush();assert.deepEqual(calls[1],{op:'preference',enabled:true});assert.equal(q('#cu-admin-alert-email').checked,true);
  denied=true;w.document.dispatchEvent(new w.Event('visibilitychange'));await flush();assert.equal(q('#cu-admin-alerts'),null);

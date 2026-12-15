@@ -10,3 +10,11 @@
 
 .cu-admin-alerts{background:#fff;color:#242832;border:1px solid #dedee4;border-left:4px solid #b72030;border-radius:10px;padding:16px;margin:0 0 14px}.cu-admin-alerts h2{margin:0 0 8px}.cu-admin-alerts label{display:flex;align-items:center;gap:6px}.cu-admin-alerts input{width:auto;margin:0}.cu-admin-alerts p{margin:7px 0}.cu-admin-alerts ul{list-style:none;padding:0;margin:12px 0 0;max-height:30rem;overflow-y:auto}.cu-admin-alerts li{padding:12px 8px;border-top:1px solid #dedee4}.cu-admin-alerts li[data-unread=true]{background:#fff5f6}.cu-admin-alert-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}.cu-admin-alert-actions a{color:#961529}.cu-admin-alert-status:empty{display:none}.cu-admin-alerts button{width:auto;margin:0;min-height:36px}
 @media print{.cu-admin-alerts{display:none!important}}
+.cu-admin-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.cu-admin-heading h2{margin:0}
+.cu-admin-folders{display:inline-flex;gap:3px;padding:3px;background:#f1f2f6;border-radius:10px}
+.cu-admin-alerts .cu-admin-folders button{background:transparent;border:0;color:#474e5b;border-radius:7px;padding:7px 16px;cursor:pointer;font-weight:600}
+.cu-admin-alerts .cu-admin-folders [aria-pressed=true]{background:#a61930;color:white}
+.cu-admin-alerts .cu-admin-folders button:disabled{cursor:wait}
+.cu-admin-alerts li,.cu-admin-alerts p{overflow-wrap:anywhere}
+.cu-admin-alert-actions small{color:#545b66}

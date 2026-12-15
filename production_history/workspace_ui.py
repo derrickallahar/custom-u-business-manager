@@ -46,11 +46,11 @@ def install(app, root):
                          '<script src="/workspace-assets/new-page.js?v=123" defer></script>'
                          '<link rel="stylesheet" href="/workspace-assets/team-chat.css?v=116.1">'
                          '<script src="/workspace-assets/team-chat.js?v=116.1" defer></script>'
-                         '<link rel="stylesheet" href="/workspace-assets/workspace-alerts.css?v=159">'
+                         '<link rel="stylesheet" href="/workspace-assets/workspace-alerts.css?v=175">'
                          '<script src="/workspace-assets/workspace-alerts.js?v=159" defer></script>'
                          '<script src="/team-notifications.js?v=150" defer></script>'
                          '<script src="/quote-response-alerts.js?v=139" defer></script>'
                          '<script src="/proof-response-alerts.js?v=139" defer></script>')
-            if request.path=='/':additions+='<script src="/workspace-assets/admin-notifications.js?v=159" defer></script>'
+            if request.path=='/':additions+='<script src="/workspace-assets/admin-notifications.js?v=175" defer></script>'
             response.set_data(html.replace('</head>', additions + '</head>', 1))
         return response
