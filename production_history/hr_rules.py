@@ -4,7 +4,7 @@ from zoneinfo import ZoneInfo
 from decimal import Decimal
 import re
 
-KINDS={'shift','early','leave','kpi','policy','ack','manager','device'}
+KINDS={'shift','lieu_credit','early','leave','kpi','policy','ack','manager','device'}
 def need(value):
     if not value:raise ValueError('INVALID_HR_DATA')
 def stamp(value):
@@ -70,6 +70,16 @@ def check_record(row):
             if credit['status']=='approved':
                 totals=(shift_totals if d.get('work_policy')=='early_review_130' else legacy_shift_totals)(d,row['updated_at']);need(d['state']=='out' and not totals['needs_review'] and credit['minutes']==totals['overtime_minutes'] and credit['minutes']>0)
             if credit['status']=='declined':need(credit['minutes']==0)
+    elif row['kind']=='lieu_credit':
+        uid(row['employee_id'])
+        need(set(d)=={'day','source','status','lieu_minutes','reason','decided_by','decided_at'} |
+             ({'decision_note'} if d.get('status')=='cancelled' else set()))
+        need(d['source']=='admin_lieu_173' and d['status'] in ('approved','cancelled'))
+        need(isinstance(d['day'],str) and datetime.strptime(d['day'],'%Y-%m-%d').date().isoformat()==d['day'])
+        need(type(d['lieu_minutes']) is int and 0<d['lieu_minutes']<=960)
+        uid(d['decided_by']);stamp(d['decided_at'])
+        for field in ('reason','decision_note'):
+            if field in d:need(isinstance(d[field],str) and d[field].strip() and len(d[field])<=1000)
     elif row['kind'] in ('early','leave'):
         need(d.get('status') in ('pending','approved','declined','cancelled'))
         if row['kind']=='leave' and 'start_time' in d:
@@ -120,6 +130,7 @@ def lieu_balances(records):
         if not emp:continue
         b=balances.setdefault(emp,{'employee_id':emp,'approved_minutes':0,'used_minutes':0,'pending_minutes':0,'available_minutes':0});d=r['data']
         if r['kind']=='shift' and d.get('lieu',{}).get('status')=='approved':b['approved_minutes']+=d['lieu']['minutes']
+        if r['kind']=='lieu_credit' and d.get('status')=='approved':b['approved_minutes']+=d['lieu_minutes']
         if r['kind']=='leave' and d.get('leave_type')=='Time in lieu':
             if d['status']=='approved':b['used_minutes']+=d['lieu_minutes']
             if d['status']=='pending':b['pending_minutes']+=d['lieu_minutes']
