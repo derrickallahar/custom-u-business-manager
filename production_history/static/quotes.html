@@ -37,7 +37,21 @@
  #pricing-picker[data-uv] button{font-size:14px;padding:10px 7px;margin-right:4px}
  #pricing-picker[data-uv] p{font-size:14px}
 }
-@media print{#pricing-picker[data-uv]{display:none!important}}
+#pricing-picker[data-shirt] h3{margin:0 0 6px}
+#pricing-picker[data-shirt] .actions{gap:8px}
+#pricing-picker[data-shirt] .actions button{font-weight:600;min-height:44px}
+#pricing-picker[data-shirt] .grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+#pricing-picker[data-shirt]>button{margin:6px 8px 0 0}
+@media(max-width:760px){
+ #pricing-picker[data-shirt]{padding:12px;margin-inline:-10px;scroll-margin-top:174px}
+ #pricing-picker[data-shirt] .actions strong{width:100%}
+ #pricing-picker[data-shirt] .actions button{flex:1;min-width:0;padding:8px 4px;font-size:14px}
+ #pricing-picker[data-shirt] .grid{display:block}
+ #pricing-picker[data-shirt] input,#pricing-picker[data-shirt] select{min-width:0;padding:8px;scroll-margin-top:174px}
+ #pricing-picker[data-shirt]>button{width:100%;margin:6px 0 0}
+ #pricing-picker[data-shirt] p{font-size:14px}
+}
+@media print{#pricing-picker[data-uv],#pricing-picker[data-shirt]{display:none!important}}
 </style></head><body><main><header class="bar"><h1>CUSTOM U · Quotes</h1><nav><a href="/products">Product catalogue</a><a href="/statements">Statements</a><a href="/credits">Credits &amp; refunds</a><a href="/payments">Payments</a><a href="/invoices">Invoices</a><a href="/customers">Customers</a><a href="/">Workspace / sign-in</a></nav></header><p id="status" role="status" aria-live="polite">Checking access…</p>
 <section id="workspace" hidden><p><a id="deleted-documents-link" href="/deleted-documents?kind=quote" hidden>Deleted quotes</a></p><header class="bar"><p id="identity"></p><button id="logout">Sign out</button></header>
 <div class="actions"><button id="new" class="primary">New quote</button><button id="show-profile">Business details & defaults</button><a id="carryover-link" href="/quotes/carryover" hidden>Import reviewed quotes</a><button id="show-backup">Download workspace backup</button></div>
@@ -99,4 +113,4 @@
 <label>Notes<textarea id="q-notes" maxlength="2000"></textarea></label><label>Terms<textarea id="q-terms" maxlength="2000"></textarea></label></fieldset>
 <div class="actions"><button id="save" type="submit" class="primary">Save draft</button><a id="email-link" hidden>Email / history</a> <button id="download-pdf" type="button" hidden>Download PDF</button><button id="edit-finalised" type="button" hidden>Edit finalised</button><button id="cancel-revision" type="button" hidden>Cancel edit</button><a id="print" hidden>Open saved print preview</a><a id="create-job" hidden>Create / open job</a><button id="create-invoice" type="button" hidden>Convert to invoice</button><button id="duplicate" type="button" hidden>Copy to new draft</button></div>
 <section id="issue-section" hidden><p>Finalising locks the saved quote. Review the print preview and amounts first.</p><label><input id="issue-confirm" type="checkbox"> I have checked the saved quote, VAT and terms and want to finalise it.</label><button id="issue" type="button" disabled>Finalise saved quote</button></section>
-</form></section><script src="/discounts.js?v=118"></script><script src="/brochure-picker.js?v=117.1"></script><script src="/flyer-picker.js?v=117.1"></script><script src="/area-picker.js?v=117.1"></script><script src="/pricing-picker.js?v=uv176"></script><script src="/shopvox-documents.js"></script><script src="/document-downloads.js?v=131"></script><script src="/document-actions.js?v=142"></script><script src="/quotes.js?v=177"></script></main></body></html>
+</form></section><script src="/discounts.js?v=118"></script><script src="/brochure-picker.js?v=117.1"></script><script src="/flyer-picker.js?v=117.1"></script><script src="/area-picker.js?v=117.1"></script><script src="/pricing-picker.js?v=178"></script><script src="/shopvox-documents.js"></script><script src="/document-downloads.js?v=131"></script><script src="/document-actions.js?v=142"></script><script src="/quotes.js?v=177"></script></main></body></html>

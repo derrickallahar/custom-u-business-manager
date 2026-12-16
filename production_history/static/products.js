@@ -231,6 +231,10 @@ function pricingControls(){
   el('pricing-help').textContent='In quotes and invoices, enter ink used per item and choose an optional setup fee. The default ink cost is in Internal reference. Volume pricing applies per printed item. Customers see the unit price and any setup fee.';
   return;
  }
+ if(mode==='matrix'&&el('pricing-options').querySelector('.shirt-prices')){
+  el('pricing-help').textContent='Compare fabric prices by size and print area. Blank and zero prices are unavailable in quotes and invoices.';
+  return;
+ }
  el('pricing-help').textContent=mode==='matrix'?'Edit the selling price for each combination. Quantity thresholds are minimum quantities. Below the first threshold, its rate applies. Blank and zero prices stay unavailable.':mode==='area'?'Quotes and invoices will ask for width, height, inches or feet, and number of pieces. The saved rate is per square foot.':mode==='grid'?'Each row is an exact option at a whole-run price. Put size, sides and finish in its customer-visible label. Blank or zero prices cannot be selected. No interpolation between quantities.':'Quotes and invoices will ask for a whole-number quantity. Use a custom item for fractional quantities.';
 }
 function priceOption(row={label:'',copies:'1',price:''}){
@@ -243,6 +247,39 @@ function priceOption(row={label:'',copies:'1',price:''}){
  }
  const b=document.createElement('button');b.type='button';b.textContent='Remove option';b.onclick=()=>{box.remove();dirty=true;status('Unsaved pricing changes.');};box.append(b);el('pricing-options').append(box);
 }
+function matrixPriceInput(index){
+ const input=document.createElement('input');
+ input.type='number';input.min='0';input.max='1000000';input.step='0.01';
+ input.value=matrixPricing.options[index].price;input.dataset.matrixIndex=String(index);
+ return input;
+}
+function shirtPriceTables(){
+ const [sizes,areas,fabrics]=matrixPricing.axes;
+ // Each input still addresses its original option, even if the rows are interleaved.
+ const indices=new Map(matrixPricing.options.map((o,i)=>[JSON.stringify(o.values),i]));
+ function header(row,text,scope){
+  const cell=document.createElement('th');cell.scope=scope;cell.textContent=text;row.append(cell);
+ }
+ for(const size of sizes.values){
+  const table=document.createElement('table');table.className='shirt-prices';
+  table.setAttribute('aria-label',size+' prices by print area and fabric');
+  const headings=table.createTHead().insertRow();
+  header(headings,size,'col');
+  for(const fabric of fabrics.values)header(headings,fabric,'col');
+  const body=table.createTBody();
+  for(const area of areas.values){
+   const row=body.insertRow();header(row,area,'row');
+   for(const fabric of fabrics.values){
+    const cell=row.insertCell(),values=[size,area,fabric],index=indices.get(JSON.stringify(values));
+    if(index===undefined){cell.textContent='—';continue;}
+    const input=matrixPriceInput(index);
+    input.setAttribute('aria-label',values.join(' · ')+' price in BSD');
+    input.placeholder='—';cell.append(input);
+   }
+  }
+  el('pricing-options').append(table);
+ }
+}
 function fillPricing(data){
  matrixPricing=data.pricing?.mode==='matrix'?JSON.parse(JSON.stringify(data.pricing)):null;
  el('pricing-mode').querySelector('[value=matrix]').disabled=!matrixPricing;
@@ -250,8 +287,15 @@ function fillPricing(data){
  option.disabled=option.hidden=!record?.uv_pricing;
  el('pricing-mode').querySelector('[value=legacy]').disabled=!!data.pricing;
  el('pricing-mode').value=record?.uv_pricing?.enabled?'uv':data.pricing?.mode||'legacy';el('pricing-minimum').value=data.pricing?.minimum??'';el('pricing-options').replaceChildren();
- if(matrixPricing){for(const [index,o] of matrixPricing.options.entries()){const label=document.createElement('label');label.textContent=o.values.map((v,i)=>matrixPricing.quantity_axis===i?'Quantity threshold '+v:v).join(' · ');const input=document.createElement('input');input.type='number';input.min='0';input.max='1000000';input.step='0.01';input.value=o.price;input.dataset.matrixIndex=String(index);label.append(input);el('pricing-options').append(label);}}
- else for(const o of data.pricing?.options||[])priceOption(o);pricingControls();
+ if(window.CustomUPricingPicker?.shirtMatrix?.(data))shirtPriceTables();
+ else if(matrixPricing){
+  for(const [index,o] of matrixPricing.options.entries()){
+   const label=document.createElement('label');
+   label.textContent=o.values.map((v,i)=>matrixPricing.quantity_axis===i?'Quantity threshold '+v:v).join(' · ');
+   label.append(matrixPriceInput(index));el('pricing-options').append(label);
+  }
+ }else for(const o of data.pricing?.options||[])priceOption(o);
+ pricingControls();
 }
 function readPricing(){
  const mode=el('pricing-mode').value;if(mode==='legacy')return null;

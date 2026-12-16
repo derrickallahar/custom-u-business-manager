@@ -1,12 +1,23 @@
 'use strict';
 (() => {
+ // ShopVox stores each shirt price in Size, Print Area, Type order. The UI
+ // can choose fabric first without reordering the stored or submitted values.
+ function shirtMatrix(data){
+  const p=data?.pricing;
+  return p?.mode==='matrix'&&p.quantity_axis===-1&&/^(?:long sleeve )?t[ -]?shirts?$/i.test(data.name)&&
+   p.axes.length===3&&p.axes[0].label==='Size'&&p.axes[1].label==='Print Area'&&p.axes[2].label==='Type'&&
+   p.axes[2].values.includes('Cotton')&&p.axes[2].values.includes('Polyester');
+ }
  function mount({root,api,run,editable,onAdd}){
   if(!root)return null;
-  let product=null,result=null,revision=0,focusPending=false;
+  let product=null,result=null,revision=0,focusPending=false,fabric=null;
   const fields={};
   const title=document.createElement('h3'),help=document.createElement('p'),inputs=document.createElement('div'),message=document.createElement('p');
   inputs.className='grid';message.setAttribute('role','status');
   root.append(title,help,inputs);
+  const fabrics=document.createElement('div');
+  fabrics.hidden=true;fabrics.className='actions';fabrics.setAttribute('role','group');fabrics.setAttribute('aria-label','Fabric');
+  inputs.before(fabrics);
   function field(key,label,options){
    const lab=document.createElement('label');lab.textContent=label;
    const input=document.createElement(options?'select':'input');
@@ -15,7 +26,13 @@
    if(options)for(const [value,text] of options)input.append(new Option(text,value));
    else{input.type='number';input.min='0.001';input.max='100000';input.step='0.001';}
    fields[key]=input;lab.append(input);inputs.append(lab);
-   input.oninput=input.onchange=()=>{revision++;result=null;message.textContent='Calculate again after changing the inputs.';update();};
+   input.oninput=input.onchange=()=>{
+    revision++;result=null;
+    message.textContent=fabric===null?'Calculate again after changing the inputs.':
+     !fabric?'Choose a fabric.':!fields.axis0.value?'Choose a size for '+fabric+'.':
+     !fields.axis1.value?'Choose a print area.':'Select Calculate price to review the total.';
+    update();
+   };
    return input;
   }
   const uvKeys=['ml_per_item','cost_per_ml','setup_fee'];
@@ -40,13 +57,57 @@
    const canEdit=editable();
    for(const i of Object.values(fields))i.disabled=!canEdit||root.hidden||i.closest('label').hidden;
    calculate.disabled=close.disabled=!canEdit;
+   if(fabric!==null){
+    for(const button of fabrics.querySelectorAll('button'))button.disabled=!canEdit||button.dataset.unpriced==='true';
+    fields.axis0.disabled=!canEdit||!fabric;
+    fields.axis1.disabled=!canEdit||!fields.axis0.value;
+    calculate.disabled=!canEdit||!fabric||!fields.axis0.value||!fields.axis1.value;
+   }
    add.disabled=!canEdit||!result;
    if(canEdit&&focusPending)queueMicrotask(()=>{
-    const field=product?.data.pricing.mode==='area'?fields.width:product?.data.pricing.mode==='grid'?fields.option:fields.pieces;
+    const field=fabrics.querySelector('button:enabled')||(product?.data.pricing.mode==='area'?fields.width:product?.data.pricing.mode==='grid'?fields.option:fields.pieces);
     if(focusPending&&product&&editable()&&!field.matches(':disabled')){focusPending=false;field.focus();}
    });
   }
-  function clear(){revision++;focusPending=false;product=null;result=null;root.hidden=true;title.textContent='';help.textContent='';message.textContent='';fields.option.replaceChildren();fields.setup_fee.replaceChildren();for(const k of Object.keys(fields))if(k.startsWith('axis')){fields[k].closest('label').remove();delete fields[k];}for(const k of ['width','height','pieces',...uvKeys])fields[k].value='';delete root.dataset.uv;update();}
+  function clear(){
+   fabric=null;delete root.dataset.shirt;fabrics.hidden=true;fabrics.replaceChildren();
+   revision++;focusPending=false;product=null;result=null;root.hidden=true;title.textContent='';help.textContent='';message.textContent='';fields.option.replaceChildren();fields.setup_fee.replaceChildren();for(const k of Object.keys(fields))if(k.startsWith('axis')){fields[k].closest('label').remove();delete fields[k];}for(const k of ['width','height','pieces',...uvKeys])fields[k].value='';delete root.dataset.uv;update();
+  }
+  function shirtChoices(p){
+   const priced=p.options.filter(o=>Number(o.price)>0);
+   const size=field('axis0','Size',[]),area=field('axis1','Print area',[]);
+   const label=document.createElement('strong');label.textContent='Fabric';
+   fabric='';root.dataset.shirt='true';fabrics.hidden=false;fabrics.append(label);
+   function choices(input,placeholder,values){
+    const old=input.value;
+    input.replaceChildren(new Option(placeholder,''),...values.map(v=>new Option(v,v)));
+    // Never silently substitute a different size or print area after switching fabric.
+    if(values.includes(old))input.value=old;
+   }
+   function areas(){
+    choices(area,'Choose print area',p.axes[1].values.filter(v=>priced.some(o=>
+     o.values[2]===fabric&&o.values[0]===size.value&&o.values[1]===v)));
+   }
+   const invalidate=size.onchange;
+   size.oninput=size.onchange=()=>{areas();invalidate();};
+   for(const value of p.axes[2].values){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=value;button.setAttribute('aria-pressed','false');
+    const sizes=p.axes[0].values.filter(v=>priced.some(o=>o.values[2]===value&&o.values[0]===v));
+    button.dataset.unpriced=String(!sizes.length);
+    button.onclick=()=>{
+     if(!editable()||!sizes.length||fabric===value)return;
+     fabric=value;
+     for(const b of fabrics.querySelectorAll('button')){
+      b.setAttribute('aria-pressed',String(b===button));b.classList.toggle('primary',b===button);
+     }
+     choices(size,'Choose size',sizes);areas();invalidate();
+    };
+    fabrics.append(button);
+   }
+   choices(size,'Choose size',[]);areas();
+   inputs.append(fields.pieces.closest('label'));
+  }
   function matrixChoices(changed=-1){
    const p=product?.data.pricing;if(p?.mode!=='matrix')return;
    let choices=p.options.filter(o=>Number(o.price)>0);
@@ -77,7 +138,10 @@
    for(const key of order)inputs.append(fields[key].closest('label'));
    fields.option.closest('label').hidden=mode!=='grid';
    fields.dimension_unit.value='in';fields.pieces.value='1';
-   if(mode==='matrix'){
+   if(shirtMatrix(p.data)){
+    shirtChoices(p.data.pricing);
+    help.textContent='Choose a fabric to see available sizes and print areas.';
+   }else if(mode==='matrix'){
     p.data.pricing.axes.forEach((axis,i)=>{if(i===p.data.pricing.quantity_axis)return;const input=field('axis'+i,axis.label,[]);input.closest('label').hidden=axis.values.length===1;const change=input.onchange;input.oninput=input.onchange=()=>{matrixChoices(i);change();};});
     matrixChoices();help.textContent=p.data.pricing.basis==='quantity'?'Enter the actual order quantity. The rate changes at each minimum quantity threshold; VAT is added separately.':'Choose the product options and quantity. Prices are before VAT.';
    }
@@ -86,7 +150,7 @@
    if(ink){
     const retail=Math.max(Number(p.data.unit_price),Number(p.uv_pricing.retail_minimum)).toFixed(2);
     message.textContent='Minimum per print before VAT · 1–9 items BSD '+retail+' · 10+ items BSD '+p.data.unit_price;
-   }else message.textContent='Enter the order details and calculate the price.';
+   }else message.textContent=fabric!==null?'Prices are before VAT.':'Enter the order details and calculate the price.';
    focusPending=true;update();root.scrollIntoView?.({block:'nearest'});
   }
   function body(){
@@ -99,7 +163,12 @@
     }
     return b;
    }
-   const p=product.data.pricing,mode=p.mode;return {product_id:product.id,version:product.version,width:mode==='area'?fields.width.value:'',height:mode==='area'?fields.height.value:'',dimension_unit:mode==='area'?fields.dimension_unit.value:'',pieces:fields.pieces.value,option:mode==='matrix'?JSON.stringify(p.axes.map((a,i)=>i===p.quantity_axis?'':fields['axis'+i].value)):mode==='grid'?fields.option.value:''};}
+   const p=product.data.pricing,mode=p.mode;
+   const option=fabric!==null?JSON.stringify([fields.axis0.value,fields.axis1.value,fabric]):
+    mode==='matrix'?JSON.stringify(p.axes.map((a,i)=>i===p.quantity_axis?'':fields['axis'+i].value)):
+    mode==='grid'?fields.option.value:'';
+   return {product_id:product.id,version:product.version,width:mode==='area'?fields.width.value:'',height:mode==='area'?fields.height.value:'',dimension_unit:mode==='area'?fields.dimension_unit.value:'',pieces:fields.pieces.value,option};
+  }
   function verifyInk(r,b,current){
    const lines=r.lines,fee=Number(b.setup_fee),line=lines?.[0],setup=lines?.[1];
    const cents=value=>Math.round(Number(value)*100);
@@ -125,6 +194,14 @@
   function show(r){
    result=r;
    let note='';
+   if(fabric!==null){
+    const pieces=Number(fields.pieces.value);
+    const rate=product.data.pricing.options.find(o=>o.values[2]===fabric&&
+     o.values[0]===fields.axis0.value&&o.values[1]===fields.axis1.value);
+    if(rate&&Math.round(Number(rate.price)*100)*pieces===r.net_cents){
+     note=fabric+' · '+pieces+' × BSD '+rate.price+' each · ';
+    }
+   }
    if(inkMode()){
     const [print,fee]=r.lines;
     note=print.quantity+' × BSD '+print.unit_price+' each'+(fee?' + BSD '+fee.unit_price+' setup':'')+' · '+r.total_ml+' mL total\n';
@@ -164,7 +241,7 @@
   close.onclick=clear;
   return {open,clear,update};
  }
- window.CustomUPricingPicker={mount,messages:{
+ window.CustomUPricingPicker={mount,shirtMatrix,messages:{
    PRICING_CHANGED:'The saved price changed. Search for the product again and review its new price.',
    PRICING_UNAVAILABLE:'This product or option has no active price. Review its pricing in Products.',
    INVALID_PRICING_REQUEST:'Review the selected product and pricing inputs, then calculate again.',
