@@ -1,5 +1,23 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Custom U · Quotes</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f5f6fa;color:#222;font:16px system-ui}main{max-width:1280px;margin:auto;padding:30px 20px}h1,a{color:#b72030}h1{font-size:30px}.bar,.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.bar{justify-content:space-between}nav{display:flex;gap:18px}.card{background:white;padding:24px;border-radius:12px;margin:20px 0}.notice{background:#fff1cf;padding:14px;border-radius:8px}button,input,select,textarea{font:inherit;border:1px solid #bbc2cc;border-radius:6px;padding:10px}button{background:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}.primary{background:#b72030;color:white}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}label{display:block;margin:12px 0}label>input:not([type=checkbox]),label>textarea,label>select{display:block;width:100%;margin-top:6px}textarea{min-height:90px;resize:vertical}fieldset{border:0;padding:0;margin:0;min-width:0}.line{border:1px solid #ddd;padding:16px;border-radius:8px;margin:14px 0}.line .numbers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}.summary{text-align:right;font-size:20px}.muted,small{color:#606772}.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:12px;border-bottom:1px solid #ddd}.right{text-align:right}#status{min-height:26px}#selected-customer{font-weight:600}#customer-results button{display:block;margin:8px 0;text-align:left;width:100%}.danger{color:#a61d2d}[hidden]{display:none!important}@media(max-width:720px){main{padding:20px 12px}.card{padding:16px}.grid{grid-template-columns:1fr}.line .numbers{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#lines>.line{padding:0 16px 16px;overflow-wrap:anywhere}
+#lines>.line:focus-within{border-color:#b72030;box-shadow:0 0 0 1px #b72030}
+.line-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;background:#f7f8fa;border-bottom:1px solid #e3e7ed;border-radius:8px 8px 0 0;margin:0 -16px 14px;padding:10px 16px}
+.line-position{font-size:14px;color:#404855;font-variant-numeric:tabular-nums}
+.line-actions{display:flex;flex-wrap:wrap;gap:6px}
+.line-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:7px 12px;font-weight:600;font-size:14px;color:#303743;background:white;border-color:#cdd3dd;scroll-margin-block:18px}
+.line-actions button span{font-size:18px;line-height:1}
+.line-actions .insert-line{color:#a71b2b}
+.line-actions button:enabled:is(:hover,:focus-visible){background:#fff4f5;color:#a71b2b;border-color:#b72030}
+#lines .danger{font-size:14px}
+@media(max-width:760px){
+ #lines>.line{padding:0 10px 12px}
+ .line-toolbar{margin:0 -10px 12px;padding:10px}
+ .line-actions{width:100%}
+ .line-actions button{flex:1 0 auto;padding:6px;min-height:44px;gap:4px;font-size:13px}
+ .line-actions button,#lines textarea{scroll-margin-top:175px}
+}
+@media print{.line-toolbar,#lines .danger{display:none}}
 #pricing-picker[data-uv]{background:#fff;border-color:#cfd6df}
 #pricing-picker[data-uv] h3{margin:0 0 6px}
 #pricing-picker[data-uv] p{line-height:1.5;margin:8px 0 12px}
@@ -65,9 +83,20 @@
 <label>Copies in one run<select data-flyer="copies" disabled></select></label></div>
 <p data-flyer="note" class="muted" role="status" aria-live="polite"></p>
 <p data-flyer="price" class="summary" role="status" aria-live="polite"></p>
-<button type="button" data-flyer="add" disabled>Add flyer run</button></details><p class="muted">Copies the current description, unit, selling price, VAT and branding details into this quote. You can adjust them here. Later catalogue changes leave saved quotes unchanged.</p></section><div id="discount-controls"></div><div id="lines"></div><button id="add-line" type="button">Add item</button><p id="totals" class="summary"></p>
+<button type="button" data-flyer="add" disabled>Add flyer run</button></details><p class="muted">Copies the current description, unit, selling price, VAT and branding details into this quote. You can adjust them here. Later catalogue changes leave saved quotes unchanged.</p></section><div id="discount-controls"></div>
+<template id="line-toolbar">
+ <div class="line-toolbar">
+  <strong class="line-position" tabindex="-1"></strong>
+  <div class="line-actions">
+   <button type="button" class="move-up"><span aria-hidden="true">↑</span>Move up</button>
+   <button type="button" class="move-down"><span aria-hidden="true">↓</span>Move down</button>
+   <button type="button" class="insert-line"><span aria-hidden="true">+</span>Add below</button>
+  </div>
+ </div>
+</template>
+<div id="lines"></div><button id="add-line" type="button">Add item</button><p id="totals" class="summary"></p>
 <div class="grid"><label>Deposit required (%) *<input id="q-deposit_percent" type="number" min="0" max="100" step="0.01" required></label><p id="deposit-total" class="summary"></p></div>
 <label>Notes<textarea id="q-notes" maxlength="2000"></textarea></label><label>Terms<textarea id="q-terms" maxlength="2000"></textarea></label></fieldset>
 <div class="actions"><button id="save" type="submit" class="primary">Save draft</button><a id="email-link" hidden>Email / history</a> <button id="download-pdf" type="button" hidden>Download PDF</button><button id="edit-finalised" type="button" hidden>Edit finalised</button><button id="cancel-revision" type="button" hidden>Cancel edit</button><a id="print" hidden>Open saved print preview</a><a id="create-job" hidden>Create / open job</a><button id="create-invoice" type="button" hidden>Convert to invoice</button><button id="duplicate" type="button" hidden>Copy to new draft</button></div>
 <section id="issue-section" hidden><p>Finalising locks the saved quote. Review the print preview and amounts first.</p><label><input id="issue-confirm" type="checkbox"> I have checked the saved quote, VAT and terms and want to finalise it.</label><button id="issue" type="button" disabled>Finalise saved quote</button></section>
-</form></section><script src="/discounts.js?v=118"></script><script src="/brochure-picker.js?v=117.1"></script><script src="/flyer-picker.js?v=117.1"></script><script src="/area-picker.js?v=117.1"></script><script src="/pricing-picker.js?v=uv176"></script><script src="/shopvox-documents.js"></script><script src="/document-downloads.js?v=131"></script><script src="/document-actions.js?v=142"></script><script src="/quotes.js?v=uv176"></script></main></body></html>
+</form></section><script src="/discounts.js?v=118"></script><script src="/brochure-picker.js?v=117.1"></script><script src="/flyer-picker.js?v=117.1"></script><script src="/area-picker.js?v=117.1"></script><script src="/pricing-picker.js?v=uv176"></script><script src="/shopvox-documents.js"></script><script src="/document-downloads.js?v=131"></script><script src="/document-actions.js?v=142"></script><script src="/quotes.js?v=177"></script></main></body></html>
