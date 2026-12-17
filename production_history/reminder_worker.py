@@ -52,6 +52,8 @@ class Runner:
             if any(row.get(k)!=v for k,v in packet.items()) or row.get('state')!='attempted':raise ReminderError('REMINDER_CLAIM_UNCERTAIN')
             checked_pdf(row)
             if access_check:access_check()
+            if mode=='test' and self.call({'op':'dispatch_check','mode':mode,'id':row['id']}).get('allowed') is not True:
+                report['skipped']+=1;continue
             status,provider_id,error_code=self.transport.send(row)
             try:self.call({'op':'settle','mode':mode,'id':row['id'],'state':status,'provider_id':provider_id,'error_code':error_code})
             except Exception:raise ReminderError('REMINDER_RESULT_UNCERTAIN') from None
