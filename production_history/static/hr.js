@@ -11,25 +11,51 @@ const person=id=>state?.people.find(p=>p.id===id)?.email||'Staff member';
 const records=kind=>state.records.filter(r=>r.kind===kind), mine=r=>r.employee_id===state.user_id;
 const visible=r=>!$('person-filter').value||r.employee_id===$('person-filter').value;
 const msg=(text,error=false)=>{$('status').textContent=text;$('status').dataset.error=String(error);if(error)$('status').scrollIntoView?.({block:'nearest'});};
-const errors={SHIFT_ALREADY_EXISTS:'A time record already exists for this employee and day. Use Correct a missed or incorrect clock time on that record.',SHIFT_OVERLAP:'The entered times overlap another time record. Review that record first.',EARLY_REPORT_NOT_READY:'Report early activity after 9:00 a.m. or after clock-out. Weekend work uses the ordinary clock records.',EARLY_REPORT_REQUIRED:'An employee early-time report is required before this review.',PERSONAL_NOTICE_REQUIRED:'This planned personal request was submitted less than 24 hours before its start and cannot be approved.',VACATION_NOTICE_REQUIRED:'This vacation request was submitted less than 14 calendar days before its first day and cannot be approved.',INSUFFICIENT_LIEU_BALANCE:'There is not enough approved time in lieu for this request. Review the employee balance.',LIEU_DURATION_EXCEEDS_DATES:'Requested lieu time exceeds eight hours per weekday in the selected dates.',CLOSE_SHIFT_FIRST:'Clock out before reviewing reported work or time-off credits.',SHIFT_REVIEW_REQUIRED:'Resolve the early-time report or correct the long/incomplete shift before approving separate time-off credits.',NO_ELIGIBLE_OVERTIME:'This shift has no eligible minutes for a separate time-off credit.',APPROVED_COMPUTER_REQUIRED:'This browser is not approved. Ask an administrator to approve it on this work computer.',ADMIN_MOBILE_ONLY:'Mobile access is available only to administrators.',VERSION_CONFLICT:'This record changed. Refresh records and review it before trying again.',ACCESS_DENIED:'Your account does not have permission for this action.',LOGIN_REQUIRED:'Please sign in again.',ALREADY_CLOCKED_IN:'You are already clocked in. Refresh to view your time record.',NOT_CLOCKED_IN:'You are not currently clocked in.',NO_SCHEDULED_SHIFT:'Weekend clock-ins need the 115.3 database update. Ask your administrator to complete it.',EARLY_APPROVAL_TOO_LATE:'Early starts must be approved before the requested start time.',REQUEST_ALREADY_EXISTS:'An early-start request already exists for this date.',REQUEST_NOT_PENDING:'This request has already been reviewed. Refresh records.',LEAVE_OVERLAP:'These dates overlap another pending or approved request.',POLICY_LOCKED:'Published policies are locked. Create a new edition.',MISSED_CLOCK_OUT:'This clock-in is over 24 hours old. Ask a manager to correct the missed clock-out.',SHIFT_CORRECTED:'This shift was corrected and is closed. Ask your manager to review it.',INVALID_HR_DATA:'Check the entered dates, times and values. Early-work intervals must not overlap and must end by 9:00 a.m. Scheduling requests must be for a future weekday start.',SELF_APPROVAL_NOT_ALLOWED:'Another manager or an administrator must review your own request.',DESKTOP_REQUIRED:'Approve a work computer using its regular desktop browser.',APPROVE_ON_COMPUTER:'Sign in as administrator on that computer to approve it.',DEVICE_COOKIE_REQUIRED:'Refresh this page to prepare the browser, then approve it.',HR_VIEW_LIMIT:'Too many records. Choose a shorter date range.',BACKUP_BUSY:'An HR backup is already being prepared. Try again shortly.',PASSPHRASE_LENGTH:'Use a passphrase of at least 12 characters.',HR_BACKUP_VALIDATION_FAILED:'The HR backup did not pass its checks. No backup was downloaded.'};
-function clearAccess(){clearLieu();for(const f of document.querySelectorAll('form'))f.reset();$('identity').textContent='';lastSaved=null;epoch++;state=session=null;pending=null;$('tab-onboarding').hidden=true;$('tab-payroll').hidden=true;switchTab('time');$('workspace').hidden=true;$('retry').hidden=true;for(const id of ['clock','weekly-attendance','shifts','early-list','leave-list','lieu-balances','kpi-list','policy-list','device-list','manager-list','history'])$(id).replaceChildren();window.CustomUShell?.clear();}
+const errors={SHIFT_ALREADY_EXISTS:'A time record already exists for this employee and day. Use Correct a missed or incorrect clock time on that record.',SHIFT_OVERLAP:'The entered times overlap another time record. Review that record first.',EARLY_REPORT_NOT_READY:'Report early activity after 9:00 a.m. or after clock-out. Weekend work uses the ordinary clock records.',EARLY_REPORT_REQUIRED:'An employee early-time report is required before this review.',PERSONAL_NOTICE_REQUIRED:'This planned personal request was submitted less than 24 hours before its start and cannot be approved through standard review.',VACATION_NOTICE_REQUIRED:'This vacation request was submitted less than 14 calendar days before its first day and cannot be approved through standard review.',INSUFFICIENT_LIEU_BALANCE:'There is not enough approved time in lieu for this request. Review the employee balance.',LIEU_DURATION_EXCEEDS_DATES:'Requested lieu time exceeds eight hours per weekday in the selected dates.',CLOSE_SHIFT_FIRST:'Clock out before reviewing reported work or time-off credits.',SHIFT_REVIEW_REQUIRED:'Resolve the early-time report or correct the long/incomplete shift before approving separate time-off credits.',NO_ELIGIBLE_OVERTIME:'This shift has no eligible minutes for a separate time-off credit.',APPROVED_COMPUTER_REQUIRED:'This browser is not approved. Ask an administrator to approve it on this work computer.',ADMIN_MOBILE_ONLY:'Mobile access is available only to administrators.',VERSION_CONFLICT:'This record changed. Refresh records and review it before trying again.',ACCESS_DENIED:'Your account does not have permission for this action.',LOGIN_REQUIRED:'Please sign in again.',ALREADY_CLOCKED_IN:'You are already clocked in. Refresh to view your time record.',NOT_CLOCKED_IN:'You are not currently clocked in.',NO_SCHEDULED_SHIFT:'Weekend clock-ins need the 115.3 database update. Ask your administrator to complete it.',EARLY_APPROVAL_TOO_LATE:'Early starts must be approved before the requested start time.',REQUEST_ALREADY_EXISTS:'An early-start request already exists for this date.',REQUEST_NOT_PENDING:'This request has already been reviewed. Refresh records.',LEAVE_OVERLAP:'These dates overlap another pending or approved request.',POLICY_LOCKED:'Published policies are locked. Create a new edition.',MISSED_CLOCK_OUT:'This clock-in is over 24 hours old. Ask a manager to correct the missed clock-out.',SHIFT_CORRECTED:'This shift was corrected and is closed. Ask your manager to review it.',INVALID_HR_DATA:'Check the entered dates, times and values. Early-work intervals must not overlap and must end by 9:00 a.m. Scheduling requests must be for a future weekday start.',SELF_APPROVAL_NOT_ALLOWED:'Another manager or an administrator must review your own request.',DESKTOP_REQUIRED:'Approve a work computer using its regular desktop browser.',APPROVE_ON_COMPUTER:'Sign in as administrator on that computer to approve it.',DEVICE_COOKIE_REQUIRED:'Refresh this page to prepare the browser, then approve it.',HR_VIEW_LIMIT:'Too many records. Choose a shorter date range.',BACKUP_BUSY:'An HR backup is already being prepared. Try again shortly.',PASSPHRASE_LENGTH:'Use a passphrase of at least 12 characters.',HR_BACKUP_VALIDATION_FAILED:'The HR backup did not pass its checks. No backup was downloaded.'};
+function clearAccess(){$('override-saved').textContent='';$('override-saved').hidden=true;clearLieu();for(const f of document.querySelectorAll('form'))f.reset();$('identity').textContent='';lastSaved=null;epoch++;state=session=null;pending=null;$('tab-onboarding').hidden=true;$('tab-payroll').hidden=true;switchTab('time');$('workspace').hidden=true;$('retry').hidden=true;for(const id of ['clock','weekly-attendance','shifts','early-list','leave-list','lieu-balances','kpi-list','policy-list','device-list','manager-list','history'])$(id).replaceChildren();window.CustomUShell?.clear();}
 async function request(url,p){let response;try{response=await fetch(url,{method:p?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:p?{'Content-Type':'application/json'}:undefined,body:p?JSON.stringify(p):undefined});}catch{throw Object.assign(new Error('Connection interrupted. The action is not confirmed.'),{uncertain:!!p});}let data;try{data=await response.json();}catch{throw Object.assign(new Error('The response could not be read. The action is not confirmed.'),{uncertain:!!p});}if(!response.ok||data.error){if(response.status===401||response.status===403)clearAccess();const code=data.error||'REQUEST_FAILED';throw Object.assign(new Error(errors[code]||`Could not complete the action (${code}).`),{uncertain:!!p&&response.status>=500});}return data;}
 function button(text,fn,cls){const b=el('button',text,cls);b.type='button';b.dataset.write='true';b.addEventListener('click',fn);return b;}
-function lock(){$('lieu-fields').disabled=busy||!!pending;for(const b of document.querySelectorAll('#workspace button'))b.disabled=busy||!!pending||b.dataset.blocked==='true';for(const b of document.querySelectorAll('[data-tab],#logout,#range button,#close-history'))b.disabled=busy;$('retry-action').disabled=busy;$('retry').hidden=!pending||busy;}
+function lock(){for(const group of document.querySelectorAll('.leave-override fieldset'))group.disabled=busy||!!pending;$('lieu-fields').disabled=busy||!!pending;for(const b of document.querySelectorAll('#workspace button'))b.disabled=busy||!!pending||b.dataset.blocked==='true';for(const b of document.querySelectorAll('[data-tab],#logout,#range button,#close-history'))b.disabled=busy;$('retry-action').disabled=busy;$('retry').hidden=!pending||busy;}
 async function load(){const ticket=epoch;const form=$('range');const from=form.elements.from.value,to=form.elements.to.value;const data=await request('/api/hr?'+new URLSearchParams({from,to}));if(ticket!==epoch)return;state=data;$('workspace').hidden=false;render();}
 async function mutate(payload,url='/api/hr/action',lieuEntry=false){
- if(busy||(pending&&!payload._retry))return;lastSaved=null;const replay=payload._retry;
+ if(busy||(pending&&!payload._retry))return;$('override-saved').hidden=true;lastSaved=null;const replay=payload._retry;
  const work=replay?pending:{url,lieuEntry,payload:{...payload,request_id:crypto.randomUUID()}};delete work.payload._retry;
  const ticket=epoch;busy=true;pending=work;lock();let saved=false;
- try{const savedResult=await request(work.url,work.payload);lastSaved=savedResult.data;if(ticket!==epoch)return;pending=null;saved=true;if(work.lieuEntry){resetLieuAmount();$('lieu-saved').textContent=lieuMessage;$('lieu-saved').hidden=false;ledger=null;showLieuPreview();}window.dispatchEvent(new CustomEvent('cu-attendance-changed',{detail:{source:'hr'}}));await load();if(ticket!==epoch)return;msg(work.payload.op==='clock_out'?'Clocked out. Your time record is saved.':work.payload.op==='clock_in'?'Clocked in. Your time record is saved.':'Saved. Records are up to date.');}
- catch(e){if(ticket!==epoch){msg(e.message,true);return;}if(saved)msg('Saved, but the refreshed records could not be loaded. Click Refresh records.',true);else{if(!e.uncertain)pending=null;msg(e.message,true);}}
+ try{const savedResult=await request(work.url,work.payload);lastSaved=savedResult.data;if(ticket!==epoch)return;pending=null;saved=true;if(work.lieuEntry){resetLieuAmount();$('lieu-saved').textContent=lieuMessage;$('lieu-saved').hidden=false;ledger=null;showLieuPreview();}window.dispatchEvent(new CustomEvent('cu-attendance-changed',{detail:{source:'hr'}}));await load();if(ticket!==epoch)return;
+ if(work.payload.op==='leave_override'&&state.admin){
+  const saved=$('override-saved'),card=$('hr-request-'+lastSaved.id);
+  saved.className='notice';
+  saved.textContent='Saved for '+person(lastSaved.employee_id)+' · '+describeLeave(lastSaved.data)+
+   (card?'':' · Outside the current filters. ');
+  if(!card){
+   const show=el('a','View saved request');
+   show.href='/hr?'+new URLSearchParams({view:'requests',date:lastSaved.data.start_date,request:lastSaved.id});
+   saved.append(show);
+  }
+  saved.hidden=false;
+  saved.scrollIntoView?.({block:'nearest'});
+ }
+ msg(work.payload.op==='clock_out'?'Clocked out. Your time record is saved.':work.payload.op==='clock_in'?'Clocked in. Your time record is saved.':'Saved. Records are up to date.');}
+ catch(e){if(ticket!==epoch){msg(e.message,true);return;}if(saved)msg('Saved, but the refreshed records could not be loaded. Click Refresh records.',true);else{
+   if(!e.uncertain)pending=null;
+   const inline=work.payload.op==='leave_override'&&!pending&&$('hr-request-'+work.payload.id)?.querySelector('.override-error');
+   if(inline){inline.textContent=e.message;inline.hidden=false;inline.scrollIntoView?.({block:'nearest'});}
+   else msg(e.message,true);
+  }}
  finally{busy=false;lock();}
 }
 const update=(op,r,extra={})=>mutate({op,id:r.id,version:r.version,...extra});
 function fields(form){return Object.fromEntries(new FormData(form));}
-function addHistory(parent,r){const b=button('View history',async()=>{try{const ticket=epoch;const result=await request('/api/hr/audit/'+r.id);if(ticket!==epoch)return;$('history').textContent=JSON.stringify(result.data,null,2);$('history-card').hidden=false;$('history-card').scrollIntoView?.({behavior:'smooth'});}catch(e){msg(e.message,true);}});delete b.dataset.write;parent.append(b);}
+function addHistory(parent,r){const b=button('View history',async()=>{try{const ticket=epoch;const result=await request('/api/hr/audit/'+r.id);if(ticket!==epoch)return;$('history').textContent=r.kind==='leave'?result.data.map(a=>{
+   const row=a.after_record,d=row.data,adjustment=d.admin_override?.version===row.version?d.admin_override:null;
+   const actor=state.manager?' · '+person(a.actor_id):'';
+   const label=adjustment?'Admin override'+(adjustment.short_notice?' · notice exception':''):row.version===1?'Submitted':'Reviewed';
+   return [dt(a.happened_at)+' · '+label+actor,describeLeave(d),
+    adjustment?.note||(row.version===1?d.reason:d.decision_note)].filter(Boolean).join('\n');
+  }).join('\n\n'):JSON.stringify(result.data,null,2);$('history-card').hidden=false;$('history-card').scrollIntoView?.({behavior:'smooth'});}catch(e){msg(e.message,true);}});delete b.dataset.write;parent.append(b);}
 function empty(box,text){box.append(el('p',text,'muted'));}
-function openedAlert(){const q=new URLSearchParams(location.search);if(q.get('view')==='lieu'&&state?.admin){switchTab('leave');$('lieu-card').scrollIntoView?.({block:'start'});return;}if(q.get('view')!=='requests')return;switchTab('leave');const wanted=q.get('request');if(wanted&&/^[a-f0-9-]{36}$/.test(wanted))document.getElementById('hr-request-'+wanted)?.scrollIntoView?.({block:'center'});}
+function openedAlert(){const q=new URLSearchParams(location.search);if(q.get('view')==='lieu'&&state?.admin){switchTab('leave');$('lieu-card').scrollIntoView?.({block:'start'});return;}if(q.get('view')!=='requests')return;switchTab('leave');const wanted=q.get('request');if(wanted&&/^[a-f0-9-]{36}$/.test(wanted))document.getElementById('hr-request-'+wanted)?.scrollIntoView?.({block:'center'});
+ else $('request-heading').scrollIntoView?.({block:'start'});}
 function openBackup(){if(state?.admin&&['#backup-form','#settings'].includes(location.hash)){switchTab('settings');$('backup-form').scrollIntoView?.({behavior:'smooth'});}}
 window.addEventListener('hashchange',openBackup);
 window.addEventListener('cu-attendance-changed',e=>{if(e.detail?.source==='sidebar'&&state&&!busy)load().catch(e=>msg(e.message,true));});
@@ -71,7 +97,101 @@ function renderWeekly(){
 function renderShifts(){const box=$('shifts');box.replaceChildren();const rows=records('shift').filter(visible).sort((a,b)=>b.data.day.localeCompare(a.data.day));if(!rows.length){empty(box,'No time records in this range.');return;}const t=el('table'),head=el('tr');for(const name of ['Employee / date','Original clock events (Nassau)','Counted work','Early time unresolved','Review'])head.append(el('th',name));const thead=el('thead');thead.append(head);t.append(thead);const body=el('tbody');for(const r of rows){const tr=el('tr'),a=el('td',person(r.employee_id));a.append(el('p',r.data.day+(r.data.time_policy==='weekends_1153'&&[0,6].includes(new Date(r.data.day+'T12:00:00Z').getUTCDay())?' · Weekend':'')));tr.append(a);const events=el('td');if(r.data.manual_entry)events.append(el('strong','Administrator-entered missed day — no original clock punches'));for(const pair of r.data.intervals)events.append(el('p',`${dt(pair.in)} → ${pair.out?dt(pair.out):r.data.correction?'No original clock-out (see correction)':'Clocked in'}`));if(r.data.correction&&r.data.correction.in===r.data.correction.out)events.append(el('strong','Zero worked time — test / accidental clock-in correction'));if(r.data.correction)events.append(el('p',`Corrected: ${dt(r.data.correction.in)} → ${dt(r.data.correction.out)}. ${r.data.correction.reason}`));tr.append(events,el('td',duration(r.totals.worked_minutes)),el('td',duration(r.totals.unresolved_early_minutes||0)));const actions=el('td');if(r.totals.needs_review)actions.append(el('p','Unresolved attendance — manager/payroll review needed','notice'));earlyWork(actions,r);addHistory(actions,r);if(state.manager&&(state.admin||!mine(r)))correction(actions,r);lieuReview(actions,r);tr.append(actions);body.append(tr);}t.append(body);box.append(t);}
 function renderManualShift(){const box=$('manual-shift');box.hidden=!state.admin;if(!state.admin)return;const select=$('manual-shift-form').elements.employee_id,value=select.value;select.replaceChildren(new Option('Choose an employee',''));for(const p of state.people)select.append(new Option(p.email+(p.active?'':' · inactive'),p.id));select.value=value;}
 $('manual-shift-form').onsubmit=async event=>{event.preventDefault();if(!state?.admin)return;const form=event.currentTarget;await mutate({op:'shift_add',...fields(form)});};
-function requestList(kind){const box=$(kind==='early'?'early-list':'leave-list');box.replaceChildren();const rows=records(kind).filter(visible);if(!rows.length){empty(box,kind==='early'?'No early-start requests.':'No time-off requests in this range.');return;}for(const r of rows){const c=el('article',undefined,'line'),d=r.data;c.id='hr-request-'+r.id;c.append(el('h3',person(r.employee_id)),el('span',d.status,'badge'),el('p',kind==='early'?`${d.day} · Start ${d.start}`:`${d.start_date}${d.leave_type==='Personal'?' at '+(d.start_time||'09:00')+' (Nassau)':''} to ${d.end_date} · ${d.leave_type}${d.leave_type==='Time in lieu'?' · '+duration(d.lieu_minutes):''}`));if(kind==='leave'){c.append(el('small','Submitted '+dt(r.created_at)));if(r.notice?.eligible===false&&d.status==='pending')c.append(el('p',errors[r.notice.error]||'The required notice was not met. This planned request cannot be approved.','notice'));else if(r.notice?.required&&d.status==='pending')c.append(el('p','Required notice met. Manager approval is still required.','muted'));}if(d.reason)c.append(el('p',d.reason));if(d.decision_note)c.append(el('p','Manager note: '+d.decision_note));if(d.decided_at)c.append(el('small','Reviewed '+dt(d.decided_at)));addHistory(c,r);if((state.manager&&(state.admin||!mine(r))&&d.status==='pending')||(kind==='leave'&&((mine(r)&&d.status==='pending')||(state.manager&&d.status==='approved'&&(d.source!=='admin_lieu_173'||state.admin))))){const l=el('label','Review / cancellation note'),note=el('textarea');note.maxLength=1000;l.append(note);c.append(l);const actions=el('div',undefined,'actions');if(state.manager&&(state.admin||!mine(r))&&d.status==='pending')for(const [label,decision] of [['Approve','approved'],['Decline','declined']]){const b=button(label,()=>update(kind+'_decide',r,{decision,note:note.value}));if(kind==='leave'&&decision==='approved'&&r.notice?.eligible===false){b.dataset.blocked='true';b.disabled=true;b.title=errors[r.notice.error]||'Required notice was not met';}actions.append(b);}if(kind==='leave'&&(mine(r)||state.manager))actions.append(button('Cancel request',()=>{if(!note.value.trim()){msg('Enter a reason for cancelling.',true);return;}update('leave_cancel',r,{note:note.value});}));c.append(actions);}box.append(c);}}
+Object.assign(errors,{
+ LEAVE_PERIOD_LOCKED:'These dates affect approved or paid payroll. Review that pay run before changing leave.',
+ LEAVE_DATE_RANGE:'Check the dates. Choose a new start within the last 90 days or the next two years.',
+ LEAVE_NOTICE_CONFIRM:'Confirm the notice exception before approving this request.',
+ LIEU_SPLIT_MONTH:'For payroll, split time in lieu into separate requests for each month.',
+ NO_LEAVE_CHANGE:'Change a date, type, time or status before saving.',
+ LEAVE_BUSY:'Another payroll or HR edit is in progress. Please try again.',
+ USE_LIEU_LEDGER:'Use Record lieu time to cancel and re-enter a manual entry.'
+});
+function describeLeave(d){
+ const range=d.start_date+(d.end_date===d.start_date?'':' to '+d.end_date);
+ const time=d.leave_type==='Personal'?' at '+(d.start_time||'09:00')+' (Nassau)':d.leave_type==='Time in lieu'?' · '+duration(d.lieu_minutes):'';
+ return [d.leave_type,range+time,d.status].join(' · ');
+}
+// Predict the warning for the editor. The database independently checks the saved submission timestamp.
+function shortNotice(r,p){
+ if(p.status!=='approved'||!p.start_date)return false;
+ if(p.leave_type==='Vacation')return Date.parse(p.start_date)-Date.parse(day(r.created_at))<14*86400000;
+ if(p.leave_type!=='Personal'||!p.start_time)return false;
+ const cutoff=Date.parse(r.created_at)+86400000;
+ const localCutoff=local(new Date(cutoff));
+ const chosen=p.start_date+'T'+p.start_time;
+ return chosen<localCutoff||(chosen===localCutoff&&cutoff%60000!==0);
+}
+function addOverride(card,r){
+ const d=r.data;
+ const open=button('Admin override',()=>{
+  if(!state?.admin||busy||pending)return;
+  const form=$('override-template').content.firstElementChild.cloneNode(true),f=form.elements;
+  const effect=form.querySelector('.override-effect'),err=form.querySelector('.override-error');
+  const close=()=>{form.remove();open.hidden=false;open.focus();};
+  form.querySelector('.discard-override').onclick=close;
+  form.querySelector('.override-original').textContent=person(r.employee_id)+' · '+describeLeave(d);
+  for(const opt of $('leave-form').elements.leave_type.options)f.leave_type.append(opt.cloneNode(true));
+  for(const name of ['start_date','end_date','leave_type','status'])f[name].value=d[name];
+  f.start_time.value=d.start_time||'09:00';
+  f.hours.value=Math.floor((d.lieu_minutes||0)/60);
+  f.minutes.value=(d.lieu_minutes||0)%60;
+  const toggle=(field,on)=>{field.disabled=!on;field.required=on;field.parentElement.hidden=!on;};
+  function proposed(){
+   const p={start_date:f.start_date.value,end_date:f.end_date.value,leave_type:f.leave_type.value,
+    status:f.status.value,note:f.note.value.trim(),allow_short_notice:f.allow_short_notice.checked};
+   if(p.leave_type==='Time in lieu')p.lieu_minutes=Number(f.hours.value)*60+Number(f.minutes.value);
+   if(p.leave_type==='Personal')p.start_time=f.start_time.value;
+   return p;
+  }
+  function preview(event){
+   err.hidden=true;
+   const p=proposed(),lieu=p.leave_type==='Time in lieu',late=shortNotice(r,p);
+   toggle(f.start_time,p.leave_type==='Personal');
+   toggle(f.hours,lieu);toggle(f.minutes,lieu);toggle(f.allow_short_notice,late);
+   if(!late||!['allow_short_notice','note'].includes(event?.target?.name))f.allow_short_notice.checked=false;
+   f.end_date.min=p.start_date;
+   const prior=d.status==='approved'&&d.leave_type==='Time in lieu'?d.lieu_minutes:0;
+   const next=lieu&&p.status==='approved'?p.lieu_minutes:0;
+   const bank=state.lieu_balances?.find(b=>b.employee_id===r.employee_id);
+   const balance=bank?bank.available_minutes+prior-next:null;
+   effect.classList.toggle('danger',balance!==null&&balance<0);
+   effect.textContent=(lieu||prior)&&bank?'Available lieu time after this change · '+duration(balance):'';
+  }
+  form.addEventListener('input',preview);
+  form.addEventListener('change',event=>{if(event.target.tagName==='SELECT')preview(event);});
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();
+   if(!state?.admin||busy||pending||!form.isConnected)return;
+   const p=proposed();
+   const fail=text=>{err.textContent=text;err.hidden=false;};
+   if(!p.note)return fail('Enter a reason for the change.');
+   if(p.lieu_minutes===0)return fail('Enter a positive number of hours or minutes.');
+   if(describeLeave(p)===describeLeave(d))return fail(errors.NO_LEAVE_CHANGE);
+   if(!window.confirm(['Save this change for '+person(r.employee_id)+'?',describeLeave(d),'→ '+describeLeave(p),
+      p.allow_short_notice?'This approval includes a short-notice exception.':''].filter(Boolean).join('\n')))return;
+   await update('leave_override',r,p);
+
+  });
+  open.hidden=true;open.after(form);preview();f.start_date.focus();
+ },'open-override');
+ open.setAttribute('aria-label','Admin override for '+person(r.employee_id)+' on '+d.start_date);
+ card.append(open);
+}
+function requestList(kind){const box=$(kind==='early'?'early-list':'leave-list');
+ if(kind==='leave'){
+  const status=$('override-saved');
+  status.hidden=true;status.textContent='';
+ }
+ box.replaceChildren();const rows=records(kind).filter(visible);if(!rows.length){empty(box,kind==='early'?'No early-start requests.':'No time-off requests in this range.');return;}for(const r of rows){const c=el('article',undefined,'line'),d=r.data;c.id='hr-request-'+r.id;c.append(el('h3',person(r.employee_id)),el('span',d.status,'badge'),el('p',kind==='early'?`${d.day} · Start ${d.start}`:`${d.start_date}${d.leave_type==='Personal'?' at '+(d.start_time||'09:00')+' (Nassau)':''} to ${d.end_date} · ${d.leave_type}${d.leave_type==='Time in lieu'?' · '+duration(d.lieu_minutes):''}`));if(kind==='leave'){c.append(el('small','Submitted '+dt(r.created_at)));if(r.notice?.eligible===false&&d.status==='pending')c.append(el('p',errors[r.notice.error]||'The required notice was not met. This planned request cannot be approved.','notice'));else if(r.notice?.required&&d.status==='pending')c.append(el('p','Required notice met. Manager approval is still required.','muted'));}if(d.reason)c.append(el('p',d.reason));if(kind==='leave'&&d.admin_override?.version===r.version){
+  c.append(el('p','Admin override'+(d.admin_override.short_notice?' · notice exception':'')+' · '+dt(d.admin_override.at)),
+   el('p',d.admin_override.note));
+ }else{
+  if(d.decision_note)c.append(el('p','Manager note: '+d.decision_note));
+  if(d.decided_at)c.append(el('small','Reviewed '+dt(d.decided_at)));
+ }
+ addHistory(c,r);
+ if(kind==='leave'&&state.admin&&!d.source)addOverride(c,r);
+ if((state.manager&&(state.admin||!mine(r))&&d.status==='pending')||(kind==='leave'&&((mine(r)&&d.status==='pending')||(state.manager&&d.status==='approved'&&(d.source!=='admin_lieu_173'||state.admin))))){const l=el('label','Review / cancellation note'),note=el('textarea');note.maxLength=1000;l.append(note);c.append(l);const actions=el('div',undefined,'actions');if(state.manager&&(state.admin||!mine(r))&&d.status==='pending')for(const [label,decision] of [['Approve','approved'],['Decline','declined']]){const b=button(label,()=>update(kind+'_decide',r,{decision,note:note.value}));if(kind==='leave'&&decision==='approved'&&r.notice?.eligible===false){b.dataset.blocked='true';b.disabled=true;b.title=errors[r.notice.error]||'Required notice was not met';}actions.append(b);}if(kind==='leave'&&(mine(r)||state.manager))actions.append(button('Cancel request',()=>{if(!note.value.trim()){msg('Enter a reason for cancelling.',true);return;}update('leave_cancel',r,{note:note.value});}));c.append(actions);}box.append(c);}}
 function earlyWork(parent,r){
  if([0,6].includes(new Date(r.data.day+'T12:00:00Z').getUTCDay()))return;
  const report=r.data.early_report,t=r.totals;const card=el('div',undefined,'notice');

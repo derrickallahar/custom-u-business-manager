@@ -67,6 +67,19 @@ class GatewayTest(unittest.TestCase):
         self.after={**self.user,'role':'office'}
         self.assertEqual(self.ledger().status_code,403)
 
+    def test_admin_time_off_override_endpoint(self):
+        self.user['role']='office'
+        self.assertEqual(self.post('leave_override').status_code,403)
+        self.assertEqual(self.calls,[])
+        self.user['role']='admin'
+        self.assertEqual(self.post('leave_override').status_code,200)
+        self.assertEqual(self.calls[-1][0],'/rest/v1/rpc/custom_u_admin_time_off_override')
+        self.assertEqual(self.alerts,[])
+        self.assertEqual(self.post('leave_decide').status_code,200)
+        self.assertEqual(self.calls[-1][0],'/rest/v1/rpc/custom_u_hr_115')
+        self.after={**self.user,'role':'office'}
+        self.assertEqual(self.post('leave_override').status_code,403)
+
     def test_backup_and_balance(self):
         stamp='2026-12-11T16:00:00-05:00'
         data={'status':'approved','decided_at':stamp,'decided_by':self.user['user_id'],

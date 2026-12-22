@@ -19,8 +19,10 @@ def install(app,provider,session,enabled,root,failure):
         rec,me=session()
         if not enabled:raise failure('CUSTOMERS_NOT_ENABLED',409)
         lieu=payload.get('op') in ('lieu_month','earn_lieu','use_lieu','cancel_lieu')
-        if lieu and me.get('role')!='admin':raise failure('ACCESS_DENIED',403)
+        override=payload.get('op')=='leave_override'
+        if (lieu or override) and me.get('role')!='admin':raise failure('ACCESS_DENIED',403)
         endpoint='/rest/v1/rpc/custom_u_record_lieu_173' if lieu else '/rest/v1/rpc/custom_u_hr_115'
+        if override:endpoint='/rest/v1/rpc/custom_u_admin_time_off_override'
         result=parse(provider.call(endpoint,rec['token'],{'payload':payload},limit=4*1024*1024))
         if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
         if 'error' in result:raise failure(result['error'],403 if result['error']=='ACCESS_DENIED' else 409)
