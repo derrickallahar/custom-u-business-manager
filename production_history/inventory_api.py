@@ -10,6 +10,11 @@ def install(app, provider, session, enabled, root, failure):
     def permitted(me, payload):
         if not can(me, 'inventory.view'):
             return False
+        if payload.get('op') == 'create':
+            # Full stock access allows new, active items. Edits and counts stay separate.
+            return (me.get('role') == 'admin' or
+                    (payload.get('active') is True and can(me, 'inventory.receive')
+                     and can(me, 'inventory.issue')))
         if payload.get('op') == 'save' or payload.get('kind') == 'count':
             return me.get('role') == 'admin'
         if payload.get('op') == 'move':
@@ -22,7 +27,9 @@ def install(app, provider, session, enabled, root, failure):
             raise failure('CUSTOMERS_NOT_ENABLED', 409)
         if not permitted(me, payload):
             raise failure('ACCESS_DENIED', 403)
-        result = parse(provider.call('/rest/v1/rpc/custom_u_inventory_122', rec['token'], {'payload': payload}, limit=2*1024*1024))
+        endpoint = ('custom_u_inventory_opening' if payload.get('op') == 'create'
+                    else 'custom_u_inventory_122')
+        result = parse(provider.call('/rest/v1/rpc/' + endpoint, rec['token'], {'payload': payload}, limit=2*1024*1024))
         if not isinstance(result, dict):
             raise failure('INVALID_PROVIDER_RESPONSE', 503)
         if 'error' in result:
@@ -58,6 +65,15 @@ def install(app, provider, session, enabled, root, failure):
     def inventory_save():
         request.max_content_length=10000
         body=request.get_json()
+        if isinstance(body, dict) and body.get('op') == 'create':
+            if (set(body) != {'op','id','is_test','active','data','opening_quantity'}
+                    or not isinstance(body['id'], str) or not UUID.fullmatch(body['id'])
+                    or type(body['is_test']) is not bool or type(body['active']) is not bool
+                    or not isinstance(body['data'], dict)
+                    or not isinstance(body['opening_quantity'], str)
+                    or not re.fullmatch(r'(0|[1-9][0-9]{0,8})(\.[0-9]{1,3})?', body['opening_quantity'])):
+                raise failure('INVALID_REQUEST', 400)
+            return jsonify(rpc(body))
         if not isinstance(body,dict) or set(body)!={'op','id','version','is_test','active','data'} or body.get('op')!='save' or type(body.get('version')) is not int or type(body.get('is_test')) is not bool or type(body.get('active')) is not bool:
             raise failure('INVALID_REQUEST',400)
         return jsonify(rpc(body))
