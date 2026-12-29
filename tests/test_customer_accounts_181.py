@@ -51,6 +51,14 @@ class Accounts(unittest.TestCase):
     def access(self, token):
         return self.me
 
+    def test_shopvox_admin_only(self):
+        self.me['role']='office'
+        self.me['permissions']={x+'.view':True for x in ['customers','payments','invoices']}
+        self.assertEqual(self.client.get('/api/customer-accounts/shopvox-review').status_code,403)
+        self.me['role']='admin'
+        with patch.object(self,'call',return_value=b'{"items":[]}'):
+            self.assertEqual(self.client.get('/api/customer-accounts/shopvox-review').json,{'items':[]})
+
     def save(self, **changes):
         return self.client.post('/api/customer-accounts/transfer',json={**self.transfer,**changes})
 

@@ -88,6 +88,48 @@ function scope(admin){
  $('test').hidden=mode()!=='test';
  $('scope').textContent=(admin?'Includes imported ShopVox balances.':'Business Manager invoices only. Imported balances require an administrator.')+' Balances include issued invoices. Refunds due are shown separately.';
 }
+function reviewBox(){
+ const box=node('details',null,'card'),label=node('summary','ShopVox payment review'),body=node('div');
+ box.id='shopvox-review';box.append(label,body);
+ let loaded=false;
+ box.ontoggle=async()=>{
+  if(!box.open||loaded)return;
+  loaded=true;body.textContent='Loading the latest export…';
+  try{
+   const d=await api(endpoint+'/shopvox-review');
+   if(!box.isConnected||mode()!=='live')return;
+   const rows=d.items;
+   if(!rows.length){body.textContent='No export loaded.';return;}
+   const review=rows.filter(i=>i.balance<0),open=rows.filter(i=>i.balance>0);
+   label.textContent='ShopVox payment review · '+d.date+' · '+review.length+' negative balances';
+   const note=node('p','Read-only figures at the export date. Use Imported balances for current amounts. Confirm negative balances with receipts and credit notes before making any adjustment.','muted');
+   const search=node('input');search.type='search';search.placeholder='Customer or invoice number';search.setAttribute('aria-label','Find a ShopVox invoice');
+   const filter=node('select');filter.setAttribute('aria-label','Export balance');
+   for(const [text,value] of [['Negative balances','negative'],['Open invoices','open'],['Zero balances','zero'],['All invoices','all']])filter.add(new Option(text,value));
+   if(!review.length)filter.value='all';
+   const controls=node('div',null,'actions'),result=node('div'),nav=node('div',null,'actions');
+   const prev=node('button','Previous'),next=node('button','Next'),counts=node('span','','muted');
+   let start=0;
+   const draw=()=>{
+    const term=search.value.toLowerCase().trim().replace(/^#/,'');
+    const subset=rows.filter(x=>{
+     const hit=(x.number+' '+x.customer).toLowerCase().includes(term);
+     return hit&&(filter.value==='all'||(x.balance<0?'negative':x.balance>0?'open':'zero')===filter.value);
+    });
+    if(start>=subset.length)start=0;
+    counts.textContent=subset.length+' matched · '+money(subset.reduce((v,x)=>v+x.balance,0))+' net · Page '+(start/30+1);
+    prev.disabled=!start;next.disabled=start+30>=subset.length;
+    result.replaceChildren(grid(['ShopVox','Customer','Invoice date','Total','Paid','Credit','Export balance','Closed'],
+     subset.slice(start,start+30).map(x=>[x.number,x.customer,x.invoice_date,number(x.total),number(x.paid),number(x.credit),number(x.balance),x.closed||'—'])));
+   };
+   controls.append(filter,search);nav.append(prev,counts,next);
+   body.replaceChildren(note,node('p',rows.length+' invoices · '+open.length+' open · '+(rows.length-open.length-review.length)+' at zero · '+review.length+' for review'),controls,result,nav);
+   search.oninput=filter.onchange=()=>{start=0;draw();};
+   prev.onclick=()=>{start=Math.max(0,start-30);draw();};next.onclick=()=>{start+=30;draw();};draw();
+  }catch{loaded=false;body.textContent='Could not load this export. Close and reopen the review to try again.';}
+ };
+ return box;
+}
 async function list(){
  const data=await api(endpoint+'?'+new URLSearchParams({mode:mode(),page,q:query}));
  if(data.mode!==mode())throw Error('Ledger mismatch. Refresh the page.');
@@ -99,6 +141,7 @@ async function list(){
   metrics('stats',[['Billed here, after credits',s.billed],['Total outstanding',s.balance],['Of which ShopVox',s.imported],['Past invoice due date',s.overdue],['Refunds due',s.refund_due]]);
   const note=node('p','All accounts, all dates · Billed includes VAT and excludes imported sales.','muted');
   $('alerts').append(note);
+  if(mode()==='live')$('alerts').append(reviewBox());
   if(data.attention?.length){
    const box=node('details',null,'card');box.append(node('summary','Overdue or on hold · up to 12 jobs'));
    box.append(grid(['Job','Due','Assigned to','Stage'],data.attention.map(j=>[jobLink(j),j.due,j.owner,j.status.replaceAll('_',' ')])));

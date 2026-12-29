@@ -129,6 +129,15 @@ def install(app, provider, session, enabled, root, failure):
         return jsonify(rpc({'op':'list','mode':request.args.get('mode','live'),
                             'page':request.args.get('page','1'),'q':request.args.get('q','')}))
 
+    @app.get('/api/customer-accounts/shopvox-review')
+    def payment_review():
+        rec, me = session()
+        require(me, imported=True)
+        data = parse(provider.call('/rest/v1/rpc/custom_u_shopvox_review_182',rec['token'],{},limit=3_000_000))
+        if provider.access(rec['token']) != me or not isinstance(data,dict) or data.get('error'):
+            raise failure('ACCESS_DENIED',403)
+        return jsonify(data)
+
     @app.get('/api/customer-accounts/<ident>')
     def customer_account_detail(ident):
         return jsonify(rpc({'op':'get','mode':request.args.get('mode','live'),'customer_id':ident}))

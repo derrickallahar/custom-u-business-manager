@@ -14,6 +14,9 @@ try{
  await page.route('**/*',async route=>{
   const req=route.request(),url=new URL(req.url()),path=url.pathname,mode=url.searchParams.get('mode');
   if(path.startsWith('/customer-accounts'))return route.fulfill({contentType:path.endsWith('js')?'text/javascript':'text/html',body:fs.readFileSync('production_history/static'+path+(path.endsWith('js')?'':'.html'),'utf8')});
+  if(path==='/api/customer-accounts/shopvox-review')return route.fulfill({json:{date:'2025-01-01',items:[
+   {number:'A5',customer:'Test <mark>Shop</mark>',invoice_date:'2024-10-20',credit:500,total:2000,paid:2000,balance:-500},
+   {number:'A6',customer:'Second',invoice_date:'2024-10-21',credit:0,total:2000,paid:1000,balance:1000}]}});
   if(path==='/api/session')return route.fulfill({json:{me:{role:'admin'}}});
   if(path==='/api/customer-accounts')return route.fulfill({json:{mode,rows:[account],count:1,
    dashboard:{billed:2300,balance:4600,overdue:4600,imported:2300,refund_due:0}}});
@@ -27,6 +30,14 @@ try{
   return route.abort();
  });
  await page.goto('https://account.test/customer-accounts');
+ await page.click('#shopvox-review summary');
+ await page.waitForSelector('#shopvox-review td:has-text("A5")');
+ assert.equal(await page.locator('#shopvox-review td:has-text("A6")').count(),0);
+ await page.selectOption('#shopvox-review select','all');
+ await page.fill('#shopvox-review input','second');
+ await page.waitForSelector('#shopvox-review td:has-text("A6")');
+ assert.equal(await page.locator('#shopvox-review td:has-text("A5")').count(),0);
+ await page.click('#shopvox-review summary');
  await page.locator('#rows button').click();
  await page.click('#split summary');
  assert.equal(await page.locator('mark').count(),0);
@@ -52,6 +63,7 @@ try{
  await page.click('#split summary');
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.selectOption('#mode','test');await page.waitForSelector('#test:not([hidden])');
+ assert.equal(await page.locator('#shopvox-review').count(),0);
  await page.click('#rows button');await page.click('#split summary');
  assert.equal(await page.textContent('#post'),'Record TEST transfer');
  assert.equal(await page.inputValue('#amount'),'');assert.deepEqual(errors,[]);

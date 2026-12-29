@@ -27,6 +27,13 @@ const legacy=randomUUID(),book=randomUUID();
 await db.query("INSERT INTO custom_u_production.legacy_books_111 VALUES ($1,'live',$2,$3)",[book,randomUUID(),JSON.stringify({as_of:'2026-11-01'})]);
 await db.query("INSERT INTO custom_u_production.legacy_entries_111 VALUES ($1,$2,'sample',$3)",[legacy,book,JSON.stringify({customer_id:customer,number:'Sample',due_date:'2026-11-05',balance_cents:1100})]);
 await db.exec(fs.readFileSync('supabase/migrations/20261229100000_customer_accounts.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261229155000_shopvox_payment_review.sql','utf8'));
+await db.exec(`INSERT INTO custom_u_production.shopvox_review_182(source_date,source_digest,number,customer,invoice_date,total,credit,paid,balance)
+ VALUES('2025-01-01',repeat('a',64),'ABC','Example','2024-11-12',2000,200,2000,-200)`);
+const sourceRows=async()=>(await db.query('select public.custom_u_shopvox_review_182() as data')).rows[0].data;
+await who(staff);assert.equal((await sourceRows()).error,'ACCESS_DENIED');
+await who(admin);assert.equal((await sourceRows()).items[0].balance,-200);
+await db.exec('RESET ROLE');
 const rpc=async p=>(await db.query('SELECT public.custom_u_accounts_181($1::jsonb) r',[JSON.stringify(p)])).rows[0].r;
 const get=async (mode='live')=>rpc({op:'get',mode,customer_id:customer});
 const create=async(is_test=false)=>{
