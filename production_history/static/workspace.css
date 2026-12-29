@@ -28,3 +28,5 @@ body.cu-home main{max-width:1600px}body.cu-home:not(.cu-layout) main{margin:0;ma
 @media(max-width:760px){.cu-mobilebar>img{display:none}.cu-layout .cu-mobilebar{min-height:161px;height:auto;align-items:center}.cu-mobilebar .cu-clock{margin:0 12px 0 0;flex:1;max-width:330px}.cu-sidebar{top:161px;height:calc(100dvh - 161px)}}
 
 .cu-clock>a{display:block;color:#ffdae0;text-decoration:underline;margin-top:8px;font-size:11px}
+
+body.cu-no-reports a[href="/hr/reports"]{display:none!important}

@@ -1,0 +1,242 @@
+"""Quarterly staff reports. All identities, dates and eligibility come from the private RPC."""
+from collections import defaultdict
+from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
+from html import escape
+from io import BytesIO
+from pathlib import Path
+from zoneinfo import ZoneInfo
+from flask import jsonify, request, send_file
+from workspace_codec import parse
+
+NASSAU = ZoneInfo('America/Nassau')
+
+
+def local(value):
+    return datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(NASSAU)
+
+
+def quarter(day):
+    return f'{day.year} Q{(day.month - 1) // 3 + 1}'
+
+
+def rounded(value):
+    return float(Decimal(value).quantize(Decimal('.01'), rounding=ROUND_HALF_UP))
+
+
+def describe(row, now):
+    due = local(row['due_at'])
+    submitted = row.get('first_submitted_at')
+    row['quarter'] = quarter(datetime.fromisoformat(row['ends']))
+    row['deadline_quarter'] = quarter(due)
+    if row['waived']:
+        status, credit = 'Waived', None
+    elif submitted:
+        when = local(submitted)
+        status, credit = ('On time', 1) if when <= due else ('Late', .5 if when <= local(row['half_until']) else 0)
+    elif now > due:
+        status, credit = ('Overdue' if now <= local(row['half_until']) else 'Missed'), 0
+    else:
+        status, credit = ('Due today' if due.date() == now.date() else 'Upcoming'), None
+    row.update(status=status, credit=credit)
+    if 'fields' in row:
+        row['decision'] = row['fields'].get('decision','')
+    return row
+
+
+def score(rows, definitions, now):
+    # Pool eligible cases before weighting. A quiet week cannot cancel a busy one.
+    reviews, deadlines, pending = defaultdict(list), defaultdict(list), defaultdict(int)
+    periods = {}
+    for row in rows:
+        describe(row, now)
+        key = row['employee_id'], row['quarter']
+        periods[key] = row['lane']
+        if row['waived']:
+            continue
+        if row['state'] == 'acknowledged':
+            reviews[key].append(row['evidence'])
+        elif row['state'] in ('submitted', 'returned'):
+            pending[key] += 1
+        if row['credit'] is not None:
+            key = row['employee_id'], row['deadline_quarter']
+            deadlines[key].append(row)
+            periods[key] = row['lane']
+    results = []
+    for key, lane in periods.items():
+        total_weight, value, measures = 0, Decimal(0), []
+        for rule in definitions[lane]['measures']:
+            cases = [e[rule['key']] for e in reviews[key]]
+            passed = sum(c['passed'] for c in cases)
+            eligible = sum(c['eligible'] for c in cases)
+            rate = None
+            if eligible:
+                rate = Decimal(passed)*100/eligible
+                total_weight += rule['weight']
+                value += rule['weight'] * rate
+            measures.append(dict(rule, passed=passed, eligible=eligible, rate=rounded(rate) if eligible else None))
+        role = value / total_weight if total_weight else None
+        due = deadlines[key]
+        points = sum(Decimal(x['credit']) for x in due)*5/len(due) if due else None
+        total = role if points is None or role is None else role * Decimal('.95') + points
+        results.append(dict(employee_id=key[0], quarter=key[1], measures=measures,
+            role_score=rounded(role) if role is not None else None,
+            report_points=rounded(points) if points is not None else None,
+            total=rounded(total) if total is not None else None,
+            due=len(due), pending_review=pending[key],
+            on_time=sum(r['status']=='On time' for r in due),
+            late=sum(r['status']=='Late' for r in due),
+            missed=sum(r['status'] in ('Overdue','Missed') for r in due)))
+    return results
+
+
+def report_pdf(data):
+    from reportlab.lib import colors
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.pagesizes import letter
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Table, TableStyle
+    from branding import draw_logo
+
+    for font, suffix in [('Report184', ''), ('Report184B', '-Bold')]:
+        if font not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont(font, str(Path(__file__).parent/'fonts'/('DejaVuSans'+suffix+'.ttf'))))
+    out = BytesIO()
+    row = data['report']
+    defs = data['definitions'][row['lane']]
+    person = next(p['label'] for p in data['people'] if p['employee_id']==row['employee_id'])
+    title = row['lane'].title()+' staff report'
+    doc = SimpleDocTemplate(out,pagesize=letter,leftMargin=40,rightMargin=40,topMargin=84,bottomMargin=50,
+                            title=title,author='Custom U')
+    red, navy = '#a71933', '#192e41'
+    story = []
+
+    def block(text, size=10, bold=False, colour=navy, before=0, after=5, keep=False):
+        style = ParagraphStyle('text',fontName='Report184B' if bold else 'Report184',fontSize=size,
+                    leading=size*1.38, textColor=colors.HexColor(colour), spaceBefore=before,
+                    spaceAfter=after,keepWithNext=keep,splitLongWords=True)
+        return Paragraph(escape(''.join(x for x in str(text) if x in '\n\t' or ord(x)>=32)).replace('\n','<br/>'),style)
+
+    def heading(text):
+        story.append(block(text,13,True,red,10,5,True))
+
+    def grid(head, rows, widths):
+        body=[[block(v,8.5,True,'#ffffff',after=0) for v in head]]
+        body.extend([[block(v,8.5,after=0) for v in values] for values in rows])
+        table=Table(body,colWidths=widths,repeatRows=1,hAlign='LEFT')
+        table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor(navy)),
+            ('ROWBACKGROUNDS',(0,1),(-1,-1),[colors.HexColor('#f1f5f8'),colors.white]),
+            ('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
+        story.append(table)
+
+    def printable(iso):
+        return local(iso).strftime('%d %b %Y, %I:%M %p') if iso else 'Pending'
+
+    def page(c, doc):
+        c.saveState()
+        draw_logo(c,40,755,93)
+        c.setFont('Report184B',9)
+        c.setFillColor(colors.HexColor(navy))
+        c.drawRightString(572,740,'PRIVATE    /    STAFF REPORTS')
+        c.setStrokeColor(colors.HexColor(red))
+        c.line(40,722,572,722)
+        c.setFont('Report184',8)
+        c.drawString(40,27,'Confidential    •    Nassau time    •    Performance review only')
+        c.drawRightString(572,27,'Page '+str(doc.page))
+        c.restoreState()
+
+    story += [block(title,20,True),block(person+'    /    '+row['starts']+' to '+row['ends'],11,True),
+        block(row['state'].title()+'   •   '+row['status']+'   •   Version '+str(row['version'])),
+        block('Due '+printable(row['due_at'])+'    |    First complete submission   '+printable(row['first_submitted_at']),9)]
+    if row['credit'] is not None:
+        story.append(block(f"Reporting credit   {row['credit']} / 1   •   {row['deadline_quarter']}"))
+    if row.get('note'):
+        story.append(block('Manager note   '+row['note'],10,False,red))
+    heading(('Urgent   /   ' if row['urgent'] else '')+'Decisions needed')
+    story.append(block(row['decision'] or 'No decision recorded.'))
+    for group in row['metrics']['groups']:
+        heading(group['title'])
+        grid(['Measure','Value','Context'],[(i['label'],i['value'],i.get('hint','')) for i in group['items']],[165,115,240])
+    for f in defs['fields']:
+        if f['key']!='decision':
+            story.append(block(f['label'],10,True,navy,8,3,True))
+            story.append(block(row['fields'].get(f['key']) or 'Pending'))
+    if row['entries']:
+        heading('Issues, feedback and estimated losses')
+        for e in row['entries']:
+            amt='    B$'+format(Decimal(e['cost']),',.2f') if e.get('cost') else ''
+            story.extend([block(e['reference']+'   /   '+e['category']+amt,10,True,keep=True),
+                block(e['cause']),block('Next step   '+e['action'])])
+    heading('KPI evidence   /   '+row['quarter'])
+    measures=[]
+    for m in defs['measures']:
+        counts=row['evidence'].get(m['key'])
+        eligible=counts['eligible'] if counts else 0
+        result=(str(counts['passed'])+' of '+str(eligible)) if counts else 'Pending'
+        rate=f"{100*counts['passed']/eligible:.1f}%" if eligible else '—'
+        measures.append([m['label'],str(m['weight'])+'%',str(m['target'])+'%',result,rate])
+    grid(['Role measure','Weight','Target','Successful','Rate'],measures,[195,65,60,110,90])
+    story.append(block('Quarterly results use acknowledged evidence only. Measures without eligible cases are excluded. Timely reporting contributes up to five points.',9,before=8))
+    heading('Report history')
+    for h in data['history']:
+        story.append(block(printable(h['at'])+'   /   '+h['actor']+'   /   '+h['action'].replace('_',' ')+
+             ('   /   '+h['note'] if h['note'] else ''),9))
+    doc.build(story,onFirstPage=page,onLaterPages=page)
+    return out.getvalue()
+
+
+def install(app,provider,session,enabled,root,failure):
+    def rpc(payload):
+        rec,me=session()
+        if not enabled: raise failure('CUSTOMERS_NOT_ENABLED',409)
+        raw=provider.call('/rest/v1/rpc/custom_u_reports_184',rec['token'],{'payload':payload},limit=8*1024*1024)
+        response=parse(raw)
+        if not isinstance(response,dict): raise failure('INVALID_PROVIDER_RESPONSE')
+        if 'error' in response:
+            err=response['error']
+            raise failure(err,{'ACCESS_DENIED':403,'NOT_FOUND':404,'VERSION_CONFLICT':409,'INVALID_TRANSITION':409}.get(err,400))
+        after=provider.access(rec['token'])
+        if not me.get('user_id') or after.get('user_id')!=me['user_id'] or after.get('role')!=me.get('role'):
+            raise failure('ACCESS_DENIED',403)
+        return response
+
+    @app.get('/hr/reports')
+    def reports_page():
+        return app.response_class((root/'static/staff_reports.html').read_bytes(),mimetype='text/html')
+
+    @app.get('/staff-reports.js')
+    def reports_script():
+        return app.response_class((root/'static/staff_reports.js').read_bytes(),mimetype='text/javascript')
+
+    @app.get('/api/hr/reports')
+    def reports_overview():
+        data=rpc({'op':'list'})
+        data['scores']=score(data['reports'],data['definitions'],local(data['now']))
+        for row in data['reports']:
+            row.pop('evidence',None)
+        return jsonify(data)
+
+    def detail(ident):
+        data=rpc({'op':'get','id':str(ident)})
+        describe(data['report'],local(data['now']))
+        return data
+
+    @app.get('/api/hr/reports/<uuid:ident>')
+    def reports_detail(ident):
+        return jsonify(detail(ident))
+
+    @app.get('/api/hr/reports/<uuid:ident>/pdf')
+    def reports_export(ident):
+        data=detail(ident)
+        row=data['report']
+        name='Custom-U-'+row['lane']+'-'+row['starts']+'-v'+str(row['version'])+'.pdf'
+        return send_file(BytesIO(report_pdf(data)),mimetype='application/pdf',download_name=name,as_attachment=True)
+
+    @app.post('/api/hr/reports')
+    def reports_action():
+        request.max_content_length=200000
+        body=request.get_json()
+        if not isinstance(body,dict) or body.get('op') not in ('submit','save','return','acknowledge','extend','waive','restore','open_day','close_day'):
+            raise failure('INVALID_REQUEST',400)
+        return jsonify(rpc(body))

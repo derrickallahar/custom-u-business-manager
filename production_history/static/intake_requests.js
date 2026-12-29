@@ -9,7 +9,7 @@ const names={work_order:'Production work order',graphic_request:'Graphic request
 const states={draft:'Draft',submitted:'Submitted',needs_info:'Needs information',accepted:'Accepted',completed:'Completed',cancelled:'Cancelled'};
 const types={work_order:{printing:'Printing',weeding:'Weeding',lamination:'Lamination',application:'Application',installation:'Installation',dtf:'DTF or heat transfer',specialty:'Wrap or specialty project'},graphic_request:{writing:'Writing or editing',design:'Graphic or web design',photography:'Photography',illustration:'Illustration'},event_order:{event_setup:'Setup / installation',event_branding:'Event graphics / branding',event_staffing:'Event staffing',event_breakdown:'Breakdown',event_delivery:'Delivery / transport'}};
 const provided={copy:'Text/copy',artwork:'Graphic elements',photography:'Photography',samples:'Materials or references'};
-const errors={LIVE_INTAKE_DISABLED:'Live Work Orders are not enabled. Use the TEST queue with fictional information.',PRIVATE_STORAGE_REQUIRED:'The request file store is not available. Ask your administrator before uploading.',INVALID_ATTACHMENT_CONTENT:'This file does not match a supported format. Re-export it or use a permissioned link.',FILE_INTEGRITY_FAILED:'The saved file could not be verified. Retry the same attachment.',LIVE_JOB_REQUIRED:'Choose an existing LIVE job, not a TEST job.',CLIENT_MATCH_UNVERIFIED:'The live job’s customer could not be matched to a unique customer record. Ask the office to verify the client before linking.',EVENT_DETAILS_REQUIRED:'Enter the event location, date and start time before submitting.',EVENT_TEAMS_REQUIRED:'Record dispatch and breakdown leads and a packing list before accepting the event.',INVALID_ATTACHMENT:'Use a supported document or image, or a valid HTTPS link.',ATTACHMENT_TOO_LARGE:'Choose a non-empty supported file up to 5 MiB.',ATTACHMENT_LIMIT:'The request already has 12 attachments or links.',ATTACHMENT_EXISTS:'This attachment may have saved already. Reopen the request to check.',INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Select an active account.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
+const errors={LIVE_INTAKE_DISABLED:'Live Work Orders are not enabled. Use the TEST queue with fictional information.',PRIVATE_STORAGE_REQUIRED:'The request file store is not available. Ask your administrator before uploading.',INVALID_ATTACHMENT_CONTENT:'This file does not match a supported format. Re-export it or use a permissioned link.',FILE_INTEGRITY_FAILED:'The saved file could not be verified. Retry the same attachment.',LIVE_JOB_REQUIRED:'Choose an existing LIVE job, not a TEST job.',CLIENT_MATCH_UNVERIFIED:'The live job’s customer could not be matched to a unique customer record. Ask the office to verify the client before linking.',EVENT_DETAILS_REQUIRED:'Enter the event location, date and start time before submitting.',EVENT_TEAMS_REQUIRED:'Record dispatch and breakdown leads and a packing list before accepting the event.',INVALID_ATTACHMENT:'Use a supported document or image, or a valid HTTPS link.',ATTACHMENT_TOO_LARGE:'Choose a non-empty supported file up to 5 MiB.',ATTACHMENT_LIMIT:'The request already has 12 attachments or links.',ATTACHMENT_EXISTS:'This attachment may have saved already. Reopen the request to check.',INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Check the lead and teammates. Select active accounts with job access.',TEAM_LEAD_REQUIRED:'Choose a lead before assigning teammates.',INVALID_TEAM:'Each person can have only one role. Check your team selection.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
 let me,queue,current,busy=false,dirty=false,filter='',pendingAttachments=[];
 function say(s,error=false){
  for(const el of [$('status'),$('request-feedback')])if(el){el.textContent=s;el.classList.toggle('error',error);}
@@ -26,7 +26,66 @@ async function api(url,body){
 async function run(f){if(busy)return;busy=true;try{await f();}catch(e){say(e.message,true);}finally{busy=false;}}
 function button(label,fn,primary=false){const b=n('button',label,primary?'primary':undefined);b.type='button';b.onclick=()=>run(fn);return b;}
 function time(iso){return new Intl.DateTimeFormat('en-US',{timeZone:'America/Nassau',dateStyle:'medium',timeStyle:'short'}).format(new Date(iso));}
-function staff(id){return queue.staff.find(s=>s.id===id)?.label||(id===me.user_id?(me.full_name||me.email):id?'Assigned staff':'Unassigned');}
+function staff(id){return (queue.staff||[]).find(s=>s.id===id)?.label||(id===me.user_id?(me.full_name||me.email||'You'):id?'Assigned staff':'Unassigned');}
+function teamNames(r){
+ const names=[];let others=0;
+ for(const id of (r.teammates||[])){
+  if(id===me.user_id)names.push(staff(id)+(staff(id)==='You'?'':' (you)'));
+  else if((queue.staff||[]).some(s=>s.id===id))names.push(staff(id));
+  else others++;
+ }
+ if(others)names.push(others+(others===1?' teammate':' teammates'));
+ return names.join(', ');
+}
+function teamPicker(r,selection,submitting){
+ const box=n('div',undefined,'team-picker'),lead=n('select');
+ lead.id=submitting?'submit-owner':'route-owner';
+ const label=n('label',submitting?'Assign to · Lead (optional)':'Assign to · Lead');
+ if(!submitting)lead.setAttribute('aria-label','Assign request owner');
+ const people=queue.staff||[];
+ const choice=selection||r;
+ const blank=n('option',r.assignee||!submitting?'Choose a lead':'Leave unassigned');
+ blank.value='';lead.append(blank);
+ for(const person of people){const o=n('option',person.label);o.value=person.id;lead.append(o);}
+ lead.value=choice.assignee||'';
+ label.append(lead);box.append(label);
+ const group=n('fieldset'),options=n('div',undefined,'row compact');
+ group.append(n('legend','Teammates (optional)'),options);
+ const roster=[...people];
+ for(const id of choice.teammates||[])if(!people.some(p=>p.id===id))roster.push({id,label:'Unavailable teammate · untick to remove',inactive:true});
+ for(const person of roster){
+  const item=n('label',undefined,'choice'),input=n('input');
+  input.type='checkbox';input.name='teammates';input.value=person.id;
+  input.checked=(choice.teammates||[]).includes(person.id);
+  if(person.inactive)input.dataset.inactive='true';
+  item.append(input,document.createTextNode(person.label));options.append(item);
+ }
+ const markLead=()=>{
+  for(const input of options.querySelectorAll('input')){
+   const isLead=input.value===lead.value;
+   if(isLead)input.checked=false;
+   input.disabled=isLead;input.parentElement.hidden=isLead;
+  }
+  group.hidden=!options.querySelector('input:enabled');
+ };
+ lead.onchange=markLead;markLead();
+ box.append(group,n('p','Everyone selected sees the submitted request in My Work. The lead or an authorised editor can accept and complete it.','muted'));
+ return box;
+}
+function readTeam(validate,required=false){
+ const lead=$('submit-owner')||$('route-owner');
+ if(!lead)return {};
+ const checks=[...lead.closest('.team-picker').querySelectorAll('input:checked')];
+ const teammates=checks.map(x=>x.value);
+ if(validate){
+  if(!lead.value&&(required||teammates.length||current.data.assignee)){
+   say(teammates.length?errors.TEAM_LEAD_REQUIRED:'Choose an active lead for this request.',true);lead.focus();return null;
+  }
+  if(checks.some(x=>x.dataset.inactive)){say(errors.STAFF_NOT_AVAILABLE,true);return null;}
+  if(teammates.includes(lead.value)||new Set(teammates).size!==teammates.length){say(errors.INVALID_TEAM,true);return null;}
+ }
+ return validate&&!lead.value?{}:{assignee:lead.value,teammates};
+}
 function leave(){return !(dirty||pendingAttachments.length)||window.confirm('Discard unsaved request changes and any pending attachments?');}
 function detailLink(job){const a=n('a','Open '+job.number);a.href='/jobs?id='+encodeURIComponent(job.id)+'&mode='+mode;return a;}
 function drawQueue(){
@@ -37,7 +96,7 @@ function drawQueue(){
  const list=queue.data.filter(x=>!filter||x.kind===filter||x.status===filter);
  if(!list.length)root.append(n('p','No requests match this view.','muted'));
  for(const x of list){const tile=n('div',undefined,'row spread tile');const text=n('div');
-  text.append(n('strong',names[x.kind]+' '+x.serial+' · '+x.title),n('div',x.client+' · '+states[x.status]+(x.assignee?' · Owner: '+staff(x.assignee):'')+' · '+x.priority+(x.due_date?' · requested '+x.due_date:''),'muted'));
+  text.append(n('strong',names[x.kind]+' '+x.serial+' · '+x.title),n('div',x.client+' · '+states[x.status]+(x.assignee?' · Owner: '+staff(x.assignee):'')+(x.teammates?.length?' · Team: '+teamNames(x):'')+' · '+x.priority+(x.due_date?' · requested '+x.due_date:''),'muted'));
   tile.append(text,button('Open '+names[x.kind].toLowerCase()+' '+x.serial,async()=>{if(!leave())return;await open(x.id);}));root.append(tile);}
 }
 function newDetails(){return {title:'',client:'',contact:'',phone:'',email:'',department:'',priority:'normal',due_date:'',description:'',purpose:'',audience:'',materials:'',existing_input:'unknown',provided:[],services:[],reviewers:'',final_approver:'',notes:'',file_reference:'',finish_specs:'',budget:'',checklist:'',event_location:'',event_date:'',event_start:'',event_end:'',dispatch_lead:'',breakdown_lead:''};}
@@ -104,7 +163,7 @@ async function storeForm(submit){
  if(!r.version&&r.queueTypedLink&&!r.queueTypedLink())return;
  const loose=r.version&&looseAttachment();
  if(loose){say('Attach or clear the selected files and links before continuing.',true);loose.focus();return;}
- const assignee=$('submit-owner')?.value||'';
+ const team=readTeam(submit);if(!team)return;
  const changed=!r.version||dirty||Object.keys(data).some(k=>JSON.stringify(data[k])!==JSON.stringify(r.details[k]));
  const controls=[...$('detail').querySelectorAll('button:enabled,input:enabled,textarea:enabled,select:enabled')];
  for(const el of controls)el.disabled=true;
@@ -121,18 +180,18 @@ async function storeForm(submit){
   }
   if(submit&&!pendingAttachments.length){
    say('Submitting request…');
-   current=await api('/api/jobs/requests',{op:'submit',id:r.id,version:current.data.version,...(assignee?{assignee}:{})});
+   current=await api('/api/jobs/requests',{op:'submit',id:r.id,version:current.data.version,...team});
    dirty=false;render(true);
    say('Submitted. '+(current.data.assignee?'Assigned to '+staff(current.data.assignee)+'.':'Unassigned.'));
   }else{
-   render(false,assignee);
+   render(false,team);
    if(pendingAttachments.length)say('Draft saved. Retry or remove pending attachments before submitting.',true);
-   else say('Draft saved.'+(assignee?' The selected owner will be assigned when you submit.':''));
+   else say('Draft saved.'+(team.assignee||team.teammates?.length?' Selections stay on this page. Submit to assign the team.':''));
   }
   await refreshAfterSave();
  }catch(e){
   if(!saved)throw e;
-  render(false,assignee);
+  render(false,team);
   say('Draft saved. Submission was not confirmed. '+e.message,true);
   await refreshAfterSave();
  }finally{
@@ -142,12 +201,8 @@ async function storeForm(submit){
 function showHandoff(container,r,editor,selection){
  const panel=n('section');panel.id='handoff';
  if(editor){
-  const label=n('label','Assign to (optional)'),select=n('select');select.id='submit-owner';
-  const blank=n('option',r.assignee?'Keep current owner · '+staff(r.assignee):'Leave unassigned');blank.value='';select.append(blank);
-  for(const person of queue.staff){const o=n('option',person.label);o.value=person.id;select.append(o);}
-  select.value=selection||'';
-  label.append(select);panel.append(label,n('p','The owner sees the submitted request in My Work. Reviewers and the final approver are for reference only.','muted'));
- }else panel.append(n('p','An authorised editor can assign an owner after submission. Reviewers and the final approver are for reference only.','muted'));
+  panel.append(teamPicker(r,selection,true),n('p','Reviewers and the final approver are for reference only.','muted'));
+ }else panel.append(n('p','An authorised editor can assign a lead and teammates after submission. Reviewers and the final approver are for reference only.','muted'));
  const hint=n('p',undefined,'muted');hint.id='submit-hint';
  const send=button('Submit request',()=>storeForm(true),true);send.setAttribute('aria-describedby','submit-hint request-feedback');
  panel.append(hint,send);container.append(panel);updateHint();
@@ -273,7 +328,7 @@ function printRecord(){
  const r=current.data;if(!r.serial)return;
  const d=r.details,dest=$('print-sheet');dest.replaceChildren(n('h1','CUSTOM U | '+names[r.kind]),n('p',''+mode.toUpperCase()+' • Request '+r.serial+' • '+states[r.status]),n('h2',d.title));
  function line(label,value){if(!value)return;const p=n('p');p.append(n('strong',label+': '),document.createTextNode(value));dest.append(p);}
- line('Client / project',d.client);line('Date needed',d.due_date);line('Owner',staff(r.assignee));if(current.job)line('Job',current.job.number);
+ line('Client / project',d.client);line('Date needed',d.due_date);line('Owner',staff(r.assignee));line('Teammates',teamNames(r));if(current.job)line('Job',current.job.number);
  if(r.kind==='event_order'){
   dest.append(n('h2','Event and crew'));
   line('Venue',d.event_location);line('Event schedule (Nassau time)',[d.event_date,d.event_start,d.event_end?'to '+d.event_end:''].filter(Boolean).join(' '));line('Dispatch lead',d.dispatch_lead);line('Breakdown lead',d.breakdown_lead);
@@ -296,11 +351,13 @@ function printRecord(){
  if(current.assets?.length){dest.append(n('h2','References'));for(const a of current.assets)line(a.kind==='file'?'Document':'Link label',a.name);}
  window.print();
 }
-function render(scroll,selection=''){
+function render(scroll,selection=null){
  const container=$('detail'),r=current.data,d=r.details,owner=r.requester===me.user_id,assigned=r.assignee===me.user_id,editor=queue.editor===true,admin=me.role==='admin',editable=(owner||admin)&&['draft','needs_info'].includes(r.status);
  container.hidden=false;container.replaceChildren();
  const head=n('header',undefined,'row spread');head.append(n('h2',names[r.kind]+(r.serial?' '+r.serial:' · New')),n('span',states[r.status],'pill'));container.append(head);
  if(r.serial)container.append(n('p','Owner: '+staff(r.assignee)+(r.created_at?' · Entered '+time(r.created_at)+' Nassau time':'')+(r.completed_at?' · Request completed '+time(r.completed_at)+' Nassau time':''),'muted'));
+ if(r.teammates?.length)container.append(n('p','Teammates: '+teamNames(r),'team-list'));
+ if(!editor&&r.teammates?.includes(me.user_id))container.append(n('p','You are a teammate. The lead or an authorised editor can accept and complete this request.','muted'));
  if(current.job){const p=n('p','Linked '+mode.toUpperCase()+' job: ');p.append(detailLink(current.job));container.append(p);}
  if(editable){
   const f=n('form',undefined,'grid');f.id='intake-form';
@@ -358,9 +415,11 @@ function render(scroll,selection=''){
   const controls=n('div',undefined,'row compact');controls.id='request-actions';
   const safe=(op,data)=>async()=>{if(dirty||pendingAttachments.length){say('Save your changes and clear any pending attachments before using a request action.',true);return;}await saveAction(op,data);};
   if(editor&&['submitted','needs_info','accepted'].includes(r.status)){
-   const select=n('select');select.setAttribute('aria-label','Assign request owner');const blank=n('option','Choose owner');blank.value='';select.append(blank);
-   for(const person of queue.staff){const o=n('option',person.label);o.value=person.id;select.append(o);}select.value=r.assignee||'';
-   controls.append(select,button('Assign owner',async()=>{if(!select.value){say('Choose an active request owner.',true);return;}await safe('route',{assignee:select.value})();}));
+   if(!editable)controls.append(teamPicker(r,null,false));
+   controls.append(button('Assign owner',async()=>{
+    const team=readTeam(true,true);
+    if(team)await safe('route',team)();
+   },true),n('span','Saves the lead and all selected teammates.','muted'));
    if(!current.job){const input=n('input');input.placeholder='Existing '+mode.toUpperCase()+' job number';input.setAttribute('aria-label',input.placeholder);controls.append(input,button('Link '+mode.toUpperCase()+' job',async()=>await safe('link_job',{job_number:input.value.trim()})()));}
   }
   const actions=[];
@@ -372,7 +431,7 @@ function render(scroll,selection=''){
   if(actions.length){const form=n('div',undefined,'row compact');const note=n('input');note.placeholder='Action note or handoff';note.setAttribute('aria-label','Action note or handoff');note.maxLength=500;form.append(note);
    for(const [op,label] of actions)form.append(button(label,async()=>{if(note.value.trim().length<3){say('Add a short reason or handoff note first.',true);return;}await safe(op,{reason:note.value.trim()})();}));container.append(form);}
  }
- if(current.history.length){const hist=n('details');hist.append(n('summary','Request history'));const ol=n('ol',undefined,'history');for(const h of current.history){ol.append(n('li',time(h.at)+' Nassau · '+h.action.replaceAll('_',' ')+' · '+states[h.status]+(h.note?' · '+h.note:'')));}hist.append(ol);container.append(hist);}
+ if(current.history.length){const hist=n('details');hist.append(n('summary','Request history'));const ol=n('ol',undefined,'history');for(const h of current.history){ol.append(n('li',time(h.at)+' Nassau · '+h.action.replaceAll('_',' ')+' · '+states[h.status]+(h.note?' · '+(h.action==='route'?h.note.replace(/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}/gi,staff):h.note):'')));}hist.append(ol);container.append(hist);}
  if(scroll)container.scrollIntoView?.({block:'start',behavior:'smooth'});
 }
 window.addEventListener('beforeunload',e=>{if(dirty||pendingAttachments.length){e.preventDefault();e.returnValue='';}});

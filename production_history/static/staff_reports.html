@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Custom U · Reporting</title>
+<style>
+*{box-sizing:border-box}[hidden],#status:empty,#feedback:empty{display:none!important}
+body{margin:0;background:#f5f6f9;color:#1b2531;font:15px/1.55 system-ui,sans-serif}
+main{max-width:1400px;margin:auto;padding:24px;overflow-wrap:anywhere}
+#reports{max-width:1190px;margin:auto;--muted:#536476;--red:#a71933;--edge:#dce2e8;--ink:#172b3b}
+#reports :is(h1,h2,h3,p){margin:0}#reports :is(h1,h2,h3){line-height:1.25;color:var(--ink)}
+#reports h1{font-size:28px}#reports h2{font-size:20px}#reports h3{font-size:16px}
+#reports .top{margin:0 0 18px}.cu-layout #reports .top>a{display:none}
+#reports .field-warning{margin-top:4px;padding:6px 8px;border-radius:6px;font-weight:600}
+#reports [aria-invalid=true]{border-color:var(--red)}
+#reports .panel{scroll-margin-top:18px}
+#reports .stack>label{padding-top:6px}
+#reports .stack small{margin:2px 0 7px}
+#reports .note+.actions,#reports .actions+.muted,#reports .muted+.actions,#reports .panel>label+.actions{margin-top:12px}#reports .cap{letter-spacing:.09em;font-size:11px;color:var(--red);font-weight:750;text-transform:uppercase;margin-bottom:5px}
+#reports :is(.bar,.actions){display:flex;align-items:center;gap:10px;flex-wrap:wrap}#reports .bar{justify-content:space-between}
+#reports :is(small,.muted){font-size:13px;font-weight:400;color:var(--muted);display:block}
+#reports a{color:var(--red);font-weight:650;text-underline-offset:3px}
+#reports :is(input,select,textarea,button){font:inherit;border:1px solid #bdc8d3;background:white;color:var(--ink);max-width:100%;min-width:0;padding:9px 12px;border-radius:7px}
+#reports :is(button,summary){font-weight:650;cursor:pointer}#reports button:disabled{opacity:.55;cursor:default}
+#reports button.primary,#reports [aria-pressed=true]{background:var(--red);border-color:var(--red);color:white}
+#reports button:not(:disabled):hover{border-color:var(--red);box-shadow:0 1px 4px #172b3b26}
+#reports label{display:block;font-size:14px;font-weight:650;color:var(--ink)}
+#reports label>:is(input:not([type=checkbox]),select,textarea){display:block;width:100%;margin-top:5px;font-weight:400;font-size:16px}
+#reports textarea{resize:vertical;min-height:80px}
+#reports input[type=checkbox]{accent-color:var(--red);width:18px;height:18px;vertical-align:middle;margin:0 6px 3px 0}
+#reports .panel{background:white;border:1px solid var(--edge);border-radius:12px;padding:20px;margin-block:14px;min-width:0}
+#reports .panel>:is(h2,h3,summary,.bar)+*{margin-top:12px}
+#reports .item{padding:14px 0;border-top:1px solid var(--edge)}
+#reports .item:last-child{padding-bottom:0}
+#reports .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr))}
+#reports .stack{display:grid;gap:14px}
+#reports .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:1px;background:var(--edge);border:1px solid var(--edge);border-radius:10px;overflow:hidden;margin-block:12px}
+#reports .stats>div{min-width:0;background:#f5f8fa;padding:14px}
+#reports .stats strong{display:block;font-size:21px;line-height:1.35;font-variant-numeric:tabular-nums}
+#reports .pill{display:inline-block;font-size:13px;font-weight:650;padding:3px 9px;border-radius:6px;background:#edf2f6;color:#34465a;margin:2px 6px 2px 0}
+#reports .note{padding:12px 15px;border-radius:7px;background:#eaf2fb;color:#264465;margin:12px 0}
+#reports .good{color:#116049;background:#e5f4ed}
+#reports .warn{color:#824609;background:#fff1d9}
+#reports .bad{color:#98172a;background:#fbedf0}
+#reports .highlight{border-left:4px solid var(--red)}
+#reports .pre{white-space:pre-wrap}
+#reports .entry{display:grid;gap:12px;background:#f4f6f9;border-radius:10px;padding:16px;margin-block:12px}
+#reports .measure{display:grid;gap:12px;align-items:center;grid-template-columns:minmax(200px,1fr) 110px 110px 100px}
+#reports .measure input{font-variant-numeric:tabular-nums}
+#reports .tabs{display:flex;flex-wrap:wrap;gap:8px}
+#reports summary{color:var(--ink)}#reports details>summary+*{margin-top:12px}
+#reports :is(input,select,textarea,button,#status,#feedback,h1){scroll-margin-block:24px}
+#reports .right{margin-left:auto}#reports .fill{flex:1 1 205px}
+#reports form{margin:0}
+#reports .choice{display:flex;gap:6px;align-items:flex-start}#reports .choice input{flex:none;margin-top:2px}
+#reports .record{display:grid;gap:12px;align-items:center;grid-template-columns:minmax(170px,1.35fr) 1fr 1fr auto}
+#reports .distribution{height:7px;width:100%;border:none;accent-color:#116049;margin-block:4px}
+@media(max-width:1000px){
+#reports .record{grid-template-columns:1fr 1fr}#reports .measure{grid-template-columns:1fr 1fr 1fr}#reports .measure>div:first-child{grid-column:1/-1}
+}
+@media(max-width:760px){
+main{padding:14px}#reports .panel{padding:14px}#reports .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+#reports .panel{scroll-margin-top:185px}#reports .stats>div:only-child{grid-column:1/-1}#reports .stats>div{padding:11px}#reports .stats strong{font-size:18px}
+#reports .record{grid-template-columns:1fr;gap:5px}#reports .record button{margin-top:6px}
+#reports :is(input,select,textarea,button,#status,#feedback,h1){scroll-margin-top:185px}
+#reports .measure{gap:8px}#reports .measure input{padding:9px 6px}
+}
+</style></head><body><main><div id="reports">
+<header class="bar top">
+ <div><div class="cap">People &amp; HR</div><h1 id="title" tabindex="-1">Reporting</h1></div>
+ <a href="/">Dashboard / sign in</a>
+</header>
+<div id="status" role="status" class="note" aria-live="polite">Checking report access…</div>
+<section id="workspace" hidden>
+ <header class="bar"><span class="muted">All deadlines use Nassau time.</span><button id="logout" type="button">Sign out</button></header>
+ <div id="surface"></div>
+ <div id="feedback" role="status" aria-live="polite" class="note"></div>
+</section>
+</div></main><script src="/staff-reports.js?v=184" defer></script></body></html>

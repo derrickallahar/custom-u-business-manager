@@ -1,0 +1,506 @@
+(() => {
+'use strict';
+const $=id=>document.getElementById(id), root=$('surface'), endpoint='/api/hr/reports';
+let state, current, busy=false, dirty=false, tab='Reports', person='', filter='', quarter='';
+const reasons={
+ INVALID_REQUEST:'Check the lengths and values of all entries.',
+ VERSION_CONFLICT:'This report changed. Copy your unsaved work, then refresh and review the current report.',
+ REPORT_INCOMPLETE:'Complete each required section and confirm the KPI counts before submitting.',
+ PERIOD_OPEN:'This period is still open. Save a draft and submit after it closes.',
+ ACCESS_DENIED:'Your account cannot access this report or action.',
+ NOT_FOUND:'This report is unavailable. Check the link or open your reports.',
+ INVALID_TRANSITION:'This report has changed. Check its status before continuing.',
+ REASON_REQUIRED:'Enter a short note explaining this change.',
+ INVALID_DATE:'Check the effective date and select an eligible workday.',
+ INVALID_EVIDENCE:'Use whole numbers. Successes cannot exceed eligible cases.'
+};
+const phases={draft:'Pending',submitted:'Awaiting review',returned:'Correction requested',acknowledged:'Acknowledged'};
+const categories=['Mistake','Reprint','Equipment','Client change','Feedback','Delay','Other'];
+const personName=id=>state.people.find(x=>x.employee_id===id)?.label||'Staff member';
+const lane=r=>r.lane==='weekly'?'Weekly':'Monthly';
+const date=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'}):'—';
+const instant=t=>t?new Date(t).toLocaleString('en-US',{timeZone:'America/Nassau',dateStyle:'medium',timeStyle:'short'}):'—';
+const period=r=>date(r.starts)+' – '+date(r.ends);
+const cost=c=>'B$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const percent=n=>n==null?'Pending':Number(n).toLocaleString('en-US',{maximumFractionDigits:2})+'%';
+const active=r=>!r.waived&&r.state!=='acknowledged';
+function el(tag,text,cls){
+ const item=document.createElement(tag);
+ if(text!=null)item.textContent=text;
+ if(cls)item.className=cls;
+ return item;
+}
+const box=(cls,...args)=>{const row=el('div',null,cls);row.append(...args);return row;};
+const muted=text=>el('small',text,'muted');
+const highlight=text=>el('strong',text);
+function panel(title,cls=''){
+ const section=el('section',null,'panel '+cls);
+ if(title)section.append(el('h2',title));
+ return section;
+}
+function link(label,href,download=false){
+ const a=el('a',label);
+ if(!href?.startsWith('/')||new URL(href,location.origin).origin!==location.origin)return el('span',label);
+ a.href=href;
+ if(download)a.setAttribute('download','');
+ else {a.target='_blank';a.dataset.previewTab='true';a.rel='noopener noreferrer';}
+ return a;
+}
+function btn(label,fn,primary=false){
+ const b=el('button',label,primary?'primary':'');b.type='button';
+ b.onclick=()=>run(fn);return b;
+}
+function select(values,value){
+ const input=el('select');
+ for(const v of values){
+  const [key,label]=Array.isArray(v)?v:[v,v];
+  input.add(new Option(label,key));
+ }
+ input.value=value;return input;
+}
+function label(text,input,hint){
+ const l=el('label',text);
+ if(hint)l.append(muted(hint));
+ l.append(input);return l;
+}
+function field(type,value='',maxLength=1000){
+ const f=el(type==='textarea'?'textarea':'input');
+ if(f.tagName==='INPUT')f.type=type;
+ f.value=value??'';f.maxLength=maxLength;return f;
+}
+function stats(items){
+ const area=box('stats');
+ for(const {label,value,hint} of items){
+  const cell=box('',muted(label),highlight(value??'—'));
+  if(hint)cell.append(muted(hint));
+  area.append(cell);
+ }
+ return area;
+}
+function note(message,error=false){
+ const n=$($('workspace').hidden?'status':'feedback');
+ n.className='note '+(error?'bad':'good');n.textContent=message;
+ if(message)n.scrollIntoView({block:'nearest'});
+}
+function clear(){
+ state=current=null;dirty=false;root.replaceChildren();$('workspace').hidden=true;
+ $('feedback').textContent='';window.CustomUShell?.clear();
+}
+async function api(path,body){
+ let res,data;
+ try{
+  res=await fetch(endpoint+path,{credentials:'same-origin',cache:'no-store',method:body?'POST':'GET',
+    ...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  data=await res.json();
+ }catch{
+  if(res?.status===401||res?.status===403)clear();
+  throw Error(body?'Save unconfirmed. Check report history before retrying.':'Could not load reports. Refresh the page to retry.');
+ }
+ if(res.status===401||res.status===403)clear();
+ if(!res.ok||data.error)throw Error(res.status===401?'Sign in again from the dashboard.':reasons[data.error]||'Cannot confirm the action. Refresh and check report history.');
+ return data;
+}
+async function run(fn){
+ if(busy)return;
+ busy=true;const controls=[...$('workspace').querySelectorAll('input:enabled,textarea:enabled,select:enabled,button:enabled')];
+ $('workspace').setAttribute('aria-busy','true');
+ $('feedback').textContent='';
+ try{
+  clearWarning();
+  const action=fn();
+  if(!action?.then)return;
+  for(const c of controls)c.disabled=true;
+  await action;
+ }catch(e){note(e.message,true);}
+ finally{for(const c of controls)c.disabled=false;busy=false;$('workspace').removeAttribute('aria-busy');}
+}
+function leave(){return !dirty||window.confirm('Leave and discard unsaved changes to this report?');}
+function heading(value,focus){
+ document.title='Custom U · '+value;
+ $('title').textContent=value;
+ if(focus){$('title').focus({preventScroll:true});$('title').scrollIntoView({block:'start'});}
+}
+async function load(){
+ state=await api('');$('status').textContent='';$('workspace').hidden=false;
+}
+async function write(payload,message){
+ await api('',payload);
+ dirty=false;window.dispatchEvent(new CustomEvent('cu-reports-changed'));
+ root.replaceChildren();
+ try{await load();if(payload.id)await openReport(payload.id);else home();}
+ catch(e){if(state)home();note(message+' Refresh to view the latest records. '+e.message,true);return;}
+ $('status').textContent=message;$('status').className='note good';
+}
+function badge(r){
+ const tone=r.status==='On time'?'good':['Overdue','Missed'].includes(r.status)?'bad':['Late','Due today'].includes(r.status)?'warn':'';
+ return el('span',r.status,'pill '+tone);
+}
+function setPage(id){
+ const u=new URL(location.href);
+ if(id)u.searchParams.set('id',id);else u.searchParams.delete('id');
+ history.replaceState(null,'',u);
+}
+function home(focus=false){
+ current=null;dirty=false;setPage(null);
+ $('status').textContent='';root.replaceChildren();
+ heading(state.manager?'Staff Reports':'My Reports',focus);
+ const nav=box('tabs');
+ const tabs=['Reports','Quarterly scores'];
+ if(state.manager)tabs.push('Working days');
+ for(const key of tabs){
+  const b=btn(key,()=>{if(leave()){tab=key;home();}});
+  b.setAttribute('aria-pressed',String(tab===key));nav.append(b);
+ }
+ root.append(box('bar top',nav,btn('Refresh',async()=>{if(leave()){await load();home();}})));
+ if(tab==='Working days'){calendar();return;}
+ const reports=state.reports.filter(r=>!person||r.employee_id===person);
+ const choices=box('actions');
+ if(state.manager){
+  const who=select([['','All employees'],...state.people.map(p=>[p.employee_id,p.label])],person);
+  who.onchange=()=>{person=who.value;home();};choices.append(label('Employee',who));
+ }
+ if(tab==='Quarterly scores'){scores(choices);return;}
+ const urgent=reports.filter(r=>active(r)&&r.urgent);
+ const decisions=reports.filter(r=>active(r)&&!r.urgent&&r.decision&&!/^(none|no|n\/a|nothing)[.!]?$/i.test(r.decision.trim())&&r.state==='submitted');
+ const attention=state.manager?[...urgent,...decisions]:reports.filter(r=>active(r)&&r.state==='returned');
+ if(attention.length){
+  const alert=panel(state.manager?'Decisions requested':'Corrections requested','highlight');
+  for(const r of attention){
+   const message=state.manager?(r.decision||'Open the report to review this flag.'):'Read the review note and resubmit this report.';
+   alert.append(box('bar item',box('fill',highlight((r.urgent?'Urgent · ':'')+personName(r.employee_id)+' · '+period(r)),el('p',message,'pre')),btn('Open report',()=>openReport(r.id))));
+  }
+  root.append(alert);
+ }
+ const statuses={
+  'All reports':()=>true,'Pending':r=>active(r)&&r.state==='draft'&&r.starts<=state.today,
+  'Upcoming':r=>active(r)&&r.starts>state.today,
+  'Overdue':r=>active(r)&&!r.first_submitted_at&&['Overdue','Missed'].includes(r.status),
+  'Awaiting review':r=>active(r)&&r.state==='submitted',
+  'Returned':r=>active(r)&&r.state==='returned','Acknowledged':r=>active(r)&&r.state==='acknowledged',
+  'Submitted':r=>!!r.first_submitted_at,'Waived':r=>r.waived
+ };
+ root.append(stats(['Pending','Overdue','Awaiting review','Returned'].map(label=>({label,value:reports.filter(statuses[label]).length}))));
+ const filters=select(Object.keys(statuses),filter||'All reports');
+ filters.onchange=()=>{filter=filters.value;home();};choices.append(label('Status',filters));
+ const list=panel('');
+ list.append(box('bar',el('h2','Reporting periods'),choices));
+ const rows=reports.filter(statuses[filter||'All reports']).sort((a,b)=>Number(active(b))-Number(active(a))||(active(a)?1:-1)*a.due_at.localeCompare(b.due_at));
+ if(!rows.length)list.append(muted(state.reports.length?'No reports match these filters.':'No periods are available yet. Your reports will appear here when scheduled.'));
+ for(const r of rows){
+  const who=state.manager?personName(r.employee_id):lane(r)+' report';
+  list.append(box('record item',box('',highlight(who),muted(period(r))),
+    box('',badge(r),muted(r.waived?'Excluded from scoring':state.today<r.starts?'Opens '+date(r.starts):phases[r.state])),
+    box('',muted('Due '+instant(r.due_at)),muted(r.first_submitted_at?'First submitted '+instant(r.first_submitted_at):'No submission yet')),
+    btn(state.manager&&r.state==='submitted'&&!r.waived?'Review':'Open',()=>openReport(r.id),active(r)&&state.today>=r.starts&&(state.manager?r.state==='submitted':['draft','returned'].includes(r.state)))));
+ }
+ root.append(list);
+ if(state.manager){
+  const losses=reports.filter(r=>!r.waived&&r.first_submitted_at&&(r.errors||r.loss_cents||r.causes?.length));
+  if(losses.length){
+   const p=panel('Reported mistakes and losses');
+   p.append(muted('Submitted reports across all periods. Check causes before attributing a loss. A job may appear in more than one report.'));
+   for(const employee of state.people){
+    const records=losses.filter(r=>r.employee_id===employee.employee_id).sort((a,b)=>b.starts.localeCompare(a.starts));
+    if(!records.length)continue;
+    const summary=el('details',null,'item');
+    const periods=records.filter(r=>r.errors>0).length;
+    const amount=records.reduce((n,r)=>n+Number(r.loss_cents||0),0);
+    const reprints=records.reduce((n,r)=>n+Number(r.reprints||0),0);
+    const logged=new Map();
+    for(const r of records)for(const item of r.causes||[]){
+     const key=item.cause.trim().toLowerCase().replace(/\s+/g,' ');
+     if(!key)continue;
+     if(!logged.has(key))logged.set(key,{cause:item.cause,reports:new Set()});
+     logged.get(key).reports.add(r.id);
+    }
+    const repeating=[...logged.values()].filter(x=>x.reports.size>1).sort((a,b)=>b.reports.size-a.reports.size);
+    summary.append(el('summary',employee.label+' · '+periods+' period'+(periods===1?'':'s')+' with mistakes or reprints · '+cost(amount)+' reported'));
+    if(repeating.length)summary.open=true;
+    summary.append(muted(reprints+' reprints across these reports. Similar wording alone does not establish responsibility.'));
+    for(const item of repeating)summary.append(el('p',item.reports.size+' reports cite “'+item.cause+'”','note warn'));
+    for(const r of records){
+     const info=box('fill',highlight(period(r)),muted((r.errors||0)+' mistakes or reprints · '+cost(r.loss_cents||0)));
+     for(const item of r.causes||[])info.append(el('p',item.category+' · '+item.cause));
+     summary.append(box('bar item',info,btn('Check causes',()=>openReport(r.id))));
+    }
+    p.append(summary);
+   }
+   root.append(p);
+  }
+ }
+}
+function scores(choices){
+ const periods=[...new Set(state.scores.map(s=>s.quarter))].sort().reverse();
+ if(!periods.includes(quarter))quarter=periods[0]||'';
+ const q=select(periods,quarter);
+ q.onchange=()=>{quarter=q.value;home();};choices.append(label('Quarter',q));root.append(choices);
+ const guide=panel('How scoring works');
+ guide.append(el('p','Role KPIs carry 95 points. Complete reports submitted on time earn full credit, up to one working day late earn half and later or missing reports earn zero. Average credit is worth up to 5 points.'),
+ muted('Role KPIs use the quarter in which the reporting period ends. Reporting credit uses the quarter in which the deadline falls. Corrections preserve the first submission time. Waivers do not count. If no reports are due, the role score stands. Scores do not determine pay.'));
+ root.append(guide);
+ const people=state.people.filter(p=>!person||p.employee_id===person);
+ if(!periods.length){root.append(muted('Scores will appear when reporting periods are available.'));return;}
+ for(const p of people){
+  const rows=state.scores.filter(s=>s.employee_id===p.employee_id).sort((a,b)=>b.quarter.localeCompare(a.quarter));
+  const section=panel(p.label+' · '+quarter),s=rows.find(x=>x.quarter===quarter);
+  if(s){
+   section.append(stats([{label:'Quarterly score',value:percent(s.total)},{label:'Role performance',value:percent(s.role_score)},
+    {label:'Reporting credit',value:s.report_points==null?'No reports due':Number(s.report_points).toFixed(2)+' / 5'},
+    {label:'Awaiting review',value:s.pending_review}]));
+   section.append(el('p',s.due+' due · '+s.on_time+' on time · '+s.late+' late · '+s.missed+' missed'));
+   section.append(muted('Only reviewed cases count towards role performance. Targets guide the review. Measures with no eligible cases are excluded.'));
+   for(const m of s.measures){
+    const result=box('',highlight(m.label),muted(m.weight+'% weight · '+m.target+'% target'));
+    if(m.rate!=null){
+     const meter=el('progress',null,'distribution');meter.max=100;meter.value=m.rate;meter.setAttribute('aria-label',m.label);result.append(meter);
+    }
+    section.append(box('bar item',result,m.eligible?el('span',m.passed+' of '+m.eligible+' · '+percent(m.rate),'pill '+(m.rate>=m.target?'good':'warn')):muted('No eligible cases')));
+   }
+  }else section.append(muted('No records this quarter.'));
+  if(rows.length>1){
+   section.append(el('h3','Score history'));
+   for(const past of rows)section.append(box('bar item',highlight(past.quarter),muted('Role '+percent(past.role_score)+' · Reporting '+(past.report_points??'—')+' / 5'),highlight(percent(past.total))));
+  }
+  root.append(section);
+ }
+}
+function calendar(){
+ const p=panel('Office closures'),day=field('date'),note=field('text');
+ day.min=state.today;
+ const form=box('grid',label('Closed on',day),label('Reason',note));
+ p.append(muted('Reporting deadlines and reminders use working days in Nassau. Record office closures here. Reopening a date does not shorten an existing extension.'),form);
+ function change(op,value,reason){
+  if(!value||reason.value.trim().length<3)return invalid(value?reason:day,'Select a date and enter a reason of at least three characters.');
+  return write({op,day:value,note:reason.value.trim()},'Working days updated.');
+ }
+ p.append(btn('Add closure',()=>change('close_day',day.value,note),true));
+ for(const d of state.closures){
+  const reason=field('text');
+  p.append(box('bar item',box('fill',highlight(date(d.day)),muted(d.note)),label('Reason for reopening',reason),btn('Reopen day',()=>change('open_day',d.day,reason))));
+ }
+ root.append(p);
+}
+function showMetrics(r){
+ const p=panel(r.first_submitted_at?'Activity at submission':'Activity from Business Manager');
+ p.append(muted('Check the supporting records. Include missing activity and explain differences below. Only individual, verified work counts for KPIs.'));
+ const groups=r.metrics?.groups||[];
+ if(!groups.length)p.append(muted('No automatic figures are available for this period.'));
+ for(const g of groups){
+  const list=box('actions');
+  for(const l of g.links||[])list.append(link(l.label,l.href));
+  p.append(box('item',el('h3',g.title),stats(g.items||[]),list));
+ }
+ root.append(p);
+}
+function makeFields(r,def,edit){
+ const p=panel('Report and next steps'),form=box('stack'),data={};
+ p.id='report-content';
+ const urgent=field('checkbox');urgent.checked=!!r.urgent;
+ if(edit){
+  form.append(muted('Save a draft at any time. Complete the required sections before submitting.'));
+  const flag=el('label',null,'choice');
+  flag.append(urgent,'Flag an urgent decision for your manager. Save now and contact them directly.');
+  form.append(flag);
+ }else if(r.urgent&&!state.manager)form.append(el('p','Urgent decision requested','note bad'));
+ for(const f of def.fields){
+  if(edit){
+   const input=field('textarea',r.fields?.[f.key],1500);input.name=f.key;
+   input.setAttribute('aria-required',String(!!f.required));
+   form.append(label(f.label+(f.required?' *':' (optional)'),input,f.hint));data[f.key]=input;
+  }else form.append(box('',highlight(f.label),el('p',r.fields?.[f.key]||'—','pre')));
+ }
+ p.append(form);root.append(p);
+ return submit=>{
+  const fields={};
+  for(const f of def.fields){
+   fields[f.key]=data[f.key].value.trim();
+   if(submit&&f.required&&!fields[f.key])return invalid(data[f.key],'Complete '+f.label+' before submitting.');
+  }
+  return {fields,urgent:urgent.checked};
+ };
+}
+function invalid(control,message){
+ const warning=el('small',message,'bad field-warning');
+ warning.id='field-warning';
+ control.after(warning);
+ control.setAttribute('aria-invalid','true');control.setAttribute('aria-describedby',warning.id);
+ control.focus();control.scrollIntoView({block:'center'});return null;
+}
+function clearWarning(){
+ const field=root.querySelector('[aria-describedby="field-warning"]');
+ if(field){field.removeAttribute('aria-invalid');field.removeAttribute('aria-describedby');}
+ $('field-warning')?.remove();
+}
+function makeEntries(r,edit){
+ const p=panel('Mistakes, reprints and feedback'),list=box('');
+ if(edit)p.append(muted('Log each issue once. Distinguish client changes, equipment faults and preventable losses. Use a job reference and describe the next action.'));
+ if(!edit&&!r.entries?.length)p.append(muted('No issues recorded.'));
+ const rows=[];
+ function add(e={}){
+  if(rows.length>=40)throw Error('Up to 40 issues per report.');
+  const category=select(categories,e.category||categories[0]),reference=field('text',e.reference,100),amount=field('text',e.cost,11);
+  amount.inputMode='decimal';
+  const cause=field('textarea',e.cause,400),action=field('textarea',e.action,400);
+  const row=box('entry',box('grid',label('Job or reference',reference),label('Category',category),label('Estimated loss in B$ (optional)',amount)),
+    box('grid',label('Cause or feedback',cause),label('Corrective action or next step',action)));
+  const obj={reference,category,cause,action,cost:amount};
+  rows.push(obj);
+  row.append(btn('Remove entry',()=>{
+   if([reference,cause,action,amount].some(f=>f.value)&&!confirm('Remove this entry from the draft?'))return;
+   rows.splice(rows.indexOf(obj),1);row.remove();dirty=true;
+  }));list.append(row);
+  return reference;
+ }
+ for(const e of r.entries||[]){
+  if(edit)add(e);
+  else list.append(box('item',highlight(e.reference+' · '+e.category+(e.cost?' · '+cost(Math.round(Number(e.cost)*100)):'')),el('p',e.cause,'pre'),el('p','Next step — '+e.action,'pre')));
+ }
+ p.append(list);
+ if(edit)p.append(btn('Add entry',()=>{add().focus();dirty=true;}));
+ root.append(p);
+ return submit=>{
+  const entries=[];
+  for(const row of rows){
+   const e=Object.fromEntries(Object.entries(row).map(([key,f])=>[key,f.value.trim()]));
+   for(const key of ['reference','cause','action'])if(submit&&!e[key])return invalid(row[key],'Fill in the reference, cause and action or remove this entry.');
+   if(e.cost&&!/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(e.cost))return invalid(row.cost,'Enter an amount like 25.50 or leave it blank.');
+   entries.push(e);
+  }
+  return entries;
+ };
+}
+function makeMeasures(r,def,edit,review){
+ const p=panel('KPI evidence'),rows={};
+ p.id='report-evidence';
+ p.append(muted(edit||review?'Enter counts for this period. Successes are eligible cases that met the standard. Enter zero in both boxes if no cases applied. Exclude approved exceptions and describe them in the report.':'Results show how many eligible cases met the standard. Approved exceptions and measures with no eligible cases are excluded.'));
+ if(review)p.append(el('p','Check the evidence before acknowledging. Include a note if you change any counts.','note'));
+ for(const m of def.measures){
+  const old=r.evidence?.[m.key];
+  const desc=box('',highlight(m.label),muted(m.weight+'% weight · '+m.target+'% target'),muted(m.hint||''));
+  if(edit||review){
+   const passed=field('number',old?.passed),eligible=field('number',old?.eligible);
+   const result=el('span',null,'pill');
+   const show=()=>{
+    const n=passed.valueAsNumber,d=eligible.valueAsNumber;
+    const invalid=n>d||n<0||d<0;
+    result.textContent=invalid?'Check':Number.isNaN(n+d)?'Pending':d===0?'N/A':percent(100*n/d);
+    result.className='pill '+(invalid?'bad':n+d>=0&&d?(100*n/d>=m.target?'good':'warn'):'');
+   };
+   for(const f of [passed,eligible]){f.min='0';f.max='1000000';f.step='1';f.inputMode='numeric';f.oninput=show;}
+   show();
+   passed.setAttribute('aria-label',m.label+' successes');eligible.setAttribute('aria-label',m.label+' eligible');
+   rows[m.key]={passed,eligible};
+   p.append(box('measure item',desc,label('Successes',passed),label('Eligible',eligible),result));
+  }else p.append(box('bar item',box('fill',desc),highlight(old?.eligible?old.passed+' of '+old.eligible+' · '+percent(100*old.passed/old.eligible):old?'N/A':'Pending')));
+ }
+ root.append(p);
+ return required=>{
+  const evidence={};
+  for(const [k,{passed,eligible}] of Object.entries(rows)){
+   if(!required&&[passed,eligible].every(f=>!f.value&&!f.validity.badInput))continue;
+   for(const f of [passed,eligible])if(f.value===''||!f.checkValidity())return invalid(f,'Enter a whole number between 0 and 1,000,000. Use zero if no cases apply.');
+   if(+passed.value>+eligible.value)return invalid(passed,'Successes cannot exceed eligible cases.');
+   evidence[k]={passed:+passed.value,eligible:+eligible.value};
+  }
+  return evidence;
+ };
+}
+function reviewTools(r,readEvidence,review){
+ const p=panel('Manager actions'),note=field('textarea'),why=label('Review or exception note',note,'Visible to the employee. Give a reason for changes, requests and exceptions. Only acknowledgement saves changes to KPI counts.');
+ p.id='report-review';p.append(why);
+ const send=(op,success,extra={},required=true)=>{
+  if(required&&note.value.trim().length<3)return invalid(note,'Include a reason of at least three characters.');
+  return write({op,id:r.id,version:r.version,note:note.value.trim(),...extra},success);
+ };
+ if(review){
+  const acknowledge=btn('Acknowledge report',()=>{
+   const evidence=readEvidence(true);if(!evidence)return;
+   const changed=Object.keys(evidence).some(k=>['passed','eligible'].some(v=>evidence[k][v]!==r.evidence?.[k]?.[v]));
+   return send('acknowledge','Report acknowledged.',{evidence},changed);
+  },true);
+  p.append(box('actions item',acknowledge,btn('Request correction',()=>send('return','Report returned for correction.'))));
+ }
+ if(r.waived)p.append(btn('Restore report',()=>send('restore','Report restored.')));
+ else{
+  const date=field('date'),section=el('details',null,'item');section.append(el('summary','Deadline and waiver'));
+  section.append(muted('Use for approved leave or verified disruptions. Record the reason above. Waived reports are excluded from scoring.'),label('New due date in Nassau',date));
+  section.append(box('actions item',btn('Extend deadline',()=>date.value?send('extend','Deadline updated.',{date:date.value}):invalid(date,'Choose a new due date.')),
+   btn('Waive report',()=>{if(confirm('Exclude this report from quarterly scoring?'))return send('waive','Report waived.');})));
+  p.append(section);
+ }
+ root.append(p);
+}
+function drawReport({report:r,history:events}){
+ const def=state.definitions[r.lane],edit=!state.manager&&!r.waived&&state.today>=r.starts&&['draft','returned'].includes(r.state);
+ const review=state.manager&&!r.waived&&r.state==='submitted';
+ root.replaceChildren();current=r;dirty=false;
+ heading(lane(r)+' report',true);
+ const bar=box('bar',btn('All reports',()=>{if(leave())home(true);}));
+ bar.append(link('Download PDF',endpoint+'/'+encodeURIComponent(r.id)+'/pdf',true));
+ $('status').textContent='';
+ const head=panel('');
+ head.append(box('bar',el('h2',personName(r.employee_id)+' · '+period(r)),badge(r)));
+ head.append(el('p',(r.waived?'Waived':phases[r.state])+' · Due '+instant(r.due_at)+' Nassau time'));
+ head.append(muted((r.first_submitted_at?'First submitted '+instant(r.first_submitted_at):'No complete submission yet')+(r.credit==null?'':' · '+r.credit+' / 1 reporting credit')));
+ if(r.note)head.append(el('p','Manager note — '+r.note,'note pre'));
+ if(!state.manager&&state.today<r.starts)head.append(el('p','You can start this draft on '+date(r.starts)+'.','note'));
+ if(edit&&state.today<=r.ends)head.append(el('p','This period is open. You can save a draft now and submit after '+date(r.ends)+'.','note'));
+ if(state.manager&&r.urgent)head.append(el('p','Urgent · '+(r.fields?.decision||'Review this report promptly.'),'note bad'));
+ root.append(bar,head);
+ if(state.today<r.starts){
+  if(state.manager)reviewTools(r,null,false);
+  return;
+ }
+ const links=box('actions');
+ function jump(text,id){
+  const a=el('a',text);
+  a.href='#'+id;links.append(a);
+ }
+ jump('Report','report-content');jump('KPI evidence','report-evidence');
+ if(!state.manager&&edit)jump('Save or submit','report-save');
+ if(state.manager)jump('Manager actions','report-review');
+ head.append(links);
+ showMetrics(r);
+ const form=makeFields(r,def,edit),entries=makeEntries(r,edit),evidence=makeMeasures(r,def,edit,review);
+ if(edit){
+  function save(submit){
+   const values=form(submit);if(!values)return;
+   const items=entries(submit);if(!items)return;
+   const counts=evidence(submit);if(!counts)return;
+   return write({op:submit?'submit':'save',id:r.id,version:r.version,...values,entries:items,evidence:counts},submit?'Report submitted for review.':'Draft saved.');
+  }
+  const controls=panel('');controls.id='report-save';
+  const send=btn(r.state==='returned'?'Resubmit report':'Submit report',()=>save(true),true);
+  send.disabled=state.today<=r.ends;
+  controls.append(box('actions',btn('Save draft',()=>save(false)),send),muted(send.disabled?'Submit after the reporting period closes.':'Submitting confirms that you checked the figures and included all relevant exceptions.'));
+  root.append(controls);
+ }
+ if(state.manager)reviewTools(r,evidence,review);
+ const log=el('details',null,'panel');log.append(el('summary','Report history'));
+ for(const h of events||[]){
+  log.append(box('item',highlight('Version '+h.version+' · '+h.action.replaceAll('_',' ')),muted(instant(h.at)+' · '+h.actor),el('p',h.note||'','pre')));
+ }
+ root.append(log);
+}
+async function openReport(id){
+ const result=await api('/'+encodeURIComponent(id));
+ drawReport(result);setPage(result.report.id);
+}
+root.addEventListener('input',()=>{
+ clearWarning();
+ if(current||tab==='Working days'){
+  dirty=true;$('status').textContent='';
+ }
+});
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
+$('logout').onclick=()=>run(async()=>{
+ if(!leave())return;clear();
+ try{await fetch('/api/logout',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:'{}'});}finally{location.assign('/');}
+});
+run(async()=>{
+ await load();
+ const id=new URL(location.href).searchParams.get('id');
+ home();
+ if(id&&/^[0-9a-f-]{36}$/i.test(id))await openReport(id);
+});
+})();

@@ -361,6 +361,10 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_onboarding(app,provider,session,crm_enabled and os.getenv('CUSTOMU_ONBOARDING_ENABLED','1')=='1',ROOT,Failure)
     from training_api import install as install_training
     install_training(app,provider,session,crm_enabled,ROOT,Failure)
+    from staff_reporting import install as install_staff_reports
+    install_staff_reports(app,provider,session,crm_enabled,ROOT,Failure)
+    from report_reminders import install as install_report_reminders
+    install_report_reminders(app,provider,session,crm_enabled,ROOT,Failure)
     from team_api import install as install_team
     install_team(app,provider,session,crm_enabled,ROOT,Failure)
     from workspace_ui import install as install_workspace_ui

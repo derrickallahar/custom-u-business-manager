@@ -81,6 +81,7 @@ async function drawMine(rows){
   card.append(link,node('h3',r.client+' · '+r.title),
    node('p',priority+(due?'Due '+due+(late(due)?' · Overdue':''):'No due date'),late(due)?'overdue':'muted'),
    node('strong',r.status==='accepted'?'Accepted':'Submitted · Review request'));
+  if(r.teammates?.length)card.append(node('p',(r.assignee===me.user_id?'You lead':'You are a teammate')+' · '+(1+r.teammates.length)+' people assigned','muted'));
   requests.append(card);
  }
 }

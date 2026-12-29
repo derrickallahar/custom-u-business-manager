@@ -9,7 +9,7 @@ const html=fs.readFileSync(dir+'jobs.html','utf8').replace('</head>','<script sr
 try{
  const p=await browser.newPage({viewport:{width:380,height:690}});p.setDefaultTimeout(4500);
  let errors=[],role='admin',created=null,source=null,requestMode=null,unavailable=false;
- const assigned={kind:'graphic_request',title:'Flyer <img src=x>',client:'Sample studio',priority:'urgent',
+ const assigned={kind:'graphic_request',title:'Flyer <img src=x>',assignee:'fixture-lead',teammates:['fixture-member'],client:'Sample studio',priority:'urgent',
   due_date:'2030-08-06',serial:420,status:'submitted',id:'00000000-1111-4111-a123-222222222222'};
  p.on('pageerror',e=>errors.push(String(e)));p.on('dialog',d=>d.accept());
  await p.route('**/*',route=>{
@@ -56,6 +56,7 @@ try{
  const requests=p.locator('#mine-requests');
  await requests.locator('a').waitFor();
  assert.equal(requestMode,'live');
+ assert.match(await requests.innerText(),/teammate.*2 people assigned/);
  assert.equal(await requests.locator('a').getAttribute('href'),'/jobs/requests?mode=live&id='+assigned.id);
  assert.equal(await requests.locator('img').count(),0);
  assert.match(await requests.innerText(),/Graphic request #420.*Flyer <img src=x>.*Urgent.*Submitted/s);
