@@ -25,13 +25,22 @@
   if(items.some(i=>i.unit&&i.unit!==unit))return count+' · Mixed units';
   return count+' · '+quantityText(milli/1000,unit)+' total';
  };
- function swatch(chip,value){
+ const hexOrNull=value=>/^#[0-9A-F]{6}$/i.test(value)?value.toUpperCase():null;
+ const palette=document.createElement('canvas').getContext('2d');
+ function namedColour(value){
   const name=key(value).replace(/ /g,'');
-  const supported=/^[a-z]+$/.test(name)&&!/^(transparent|currentcolor|inherit|initial|revert|unset)$/.test(name)&&CSS.supports('color',name);
-  chip.style.backgroundColor=supported?name:'';
-  chip.hidden=!supported;
+  if(!palette||!/^[a-z]+$/.test(name)||/^(transparent|currentcolor|inherit|initial|revert|unset)$/.test(name)||!CSS.supports('color',name))return null;
+  palette.fillStyle='transparent';palette.fillStyle=name;
+  return hexOrNull(palette.fillStyle);
+ }
+ function swatch(chip,value,hex){
+  const exact=hexOrNull(hex),shade=exact||namedColour(value);
+  chip.style.backgroundColor=shade||'';
+  chip.hidden=!shade;
+  chip.title=exact||'Suggested from the colour name';
  }
  function mount({api,mode,report,canCreate,record,template,print,owner,openItem,onSaved}){
+  const wheel=window.ColourWheel?.mount();
   const summary=$('colour-summary'),dialog=element('dialog'),styles=element('style');
   dialog.id='colour-dialog';
   dialog.setAttribute('aria-labelledby','colour-title');
@@ -51,7 +60,12 @@
 #colour-dialog fieldset{margin:0;min-width:0;border:none;padding:0}
 #colour-dialog input{max-width:100%;min-width:0;width:100%;margin:4px 0 0;padding:10px;font-size:16px;font-weight:400;color:#222;background:white;scroll-margin-block:40px 170px}
 #colour-dialog label{font-size:14px;font-weight:600;margin:0;min-width:0}
-#colour-dialog .colour-row{display:grid;grid-template-columns:1.4fr 1fr 1.25fr auto;align-items:end;gap:12px;margin-bottom:14px}
+#colour-dialog .colour-row{display:grid;grid-template-columns:1.4fr auto 1fr 1.25fr auto;align-items:end;gap:10px;margin-bottom:14px}
+#colour-dialog .choose-shade,#colour-summary .edit-shade{display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:14px;padding:8px;min-height:44px;color:#303744;font-weight:600}
+#colour-dialog .choose-shade{width:130px}
+#colour-dialog .choose-shade::before,#colour-summary .edit-shade::before{content:'';width:18px;height:18px;flex-shrink:0;border-radius:50%;background:radial-gradient(circle closest-side,white,transparent),conic-gradient(red,yellow,lime,cyan,blue,magenta,red);box-shadow:inset 0 0 0 1px #0001}
+#colour-summary .colour-name{display:flex;align-items:flex-start;flex-direction:column;gap:4px}
+#colour-summary .shade-code{font:14px ui-monospace,monospace;color:#475061;padding-left:28px}
 #colour-dialog .colour-remove{padding:10px;font-size:14px;background:none;border:0;color:#9c1728}
 #colour-dialog #colour-style-label{display:block;margin-bottom:14px}
 #colour-dialog #colour-warning{background:#fff1cf;padding:9px 12px;border-radius:6px;margin-top:12px}
@@ -60,19 +74,22 @@
 #colour-dialog #colour-preview{margin-top:0;overflow-wrap:anywhere;font-weight:600}
 #colour-dialog .muted,#colour-summary .muted{font-size:14px}
 #colour-summary{overflow-wrap:anywhere}
-#colour-summary .colour-entry{display:grid;grid-template-columns:1.2fr 1fr 1fr auto;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #e3e6ec}
+#colour-summary .colour-entry{display:grid;grid-template-columns:1.3fr 1fr 1fr minmax(84px,auto) 112px;align-items:center;gap:10px;padding:12px 0;border-top:1px solid #e3e6ec}
+#colour-summary .colour-entry:not(:has(.edit-shade)){grid-template-columns:1.3fr 1fr 1fr minmax(84px,auto)}
 #colour-summary .colour-entry a{font-weight:600}
 #colour-summary .colour-entry[aria-current=true]{background:#fff6f7}
 #colour-summary .colour-items{margin-top:14px}
-#colour-summary .colour-chip,#colour-dialog .colour-chip{display:inline-block;vertical-align:middle;width:14px;height:14px;border-radius:50%;margin-right:6px;border:1px solid #0002}
+#colour-summary .colour-chip,#colour-dialog .colour-chip{display:inline-block;vertical-align:middle;width:22px;height:22px;border-radius:50%;margin-right:6px;border:1px solid #0003}
 #colour-dialog .colour-chip{margin-left:6px}
-@media(max-width:620px){
+@media(max-width:760px){
  #colour-dialog header,#colour-dialog footer,#colour-dialog .colour-body{padding:14px}
- #colour-dialog .colour-row{grid-template-columns:1.4fr 1fr;gap:10px;border-bottom:1px solid #dde1e7;padding-bottom:12px}
+ #colour-dialog .colour-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;border-bottom:1px solid #dde1e7;padding-bottom:12px}
+ #colour-dialog .choose-shade{width:100%;padding-inline:4px;gap:4px}
  #colour-dialog .colour-remove{justify-self:end}
  #colour-dialog footer .colour-line .colour-line{width:100%;flex-wrap:nowrap}
  #colour-dialog footer button{flex:1 1 auto;padding:10px 6px}
- #colour-summary .colour-entry{grid-template-columns:1fr auto}
+ #colour-summary .colour-entry,#colour-summary .colour-entry:not(:has(.edit-shade)){grid-template-columns:minmax(0,1fr) auto}
+ #colour-summary .edit-shade{grid-column:2;grid-row:2/4}
  #colour-summary .colour-entry strong{grid-column:2;grid-row:1}
  #colour-summary .colour-entry small{grid-column:1}
 }
@@ -84,7 +101,7 @@
     <div id="colour-scope"></div>
     <h2 id="colour-title">Add colours</h2>
     <p id="colour-preview"></p>
-    <p class="muted">Each colour gets its own barcode and stock count. Enter 0 for an empty shelf.</p>
+    <p class="muted">Each colour gets its own barcode and stock count. Enter 0 for an empty shelf. Use the optional wheel or enter a hex code to match a shade.</p>
     <p id="colour-warning" hidden></p>
    </header>
    <div class="colour-body">
@@ -117,6 +134,7 @@
    pending=null;
   }
   function clear(){
+   wheel?.close();
    epoch++;forget();busy=false;draft=null;info=null;signature='';
    if(dialog.open)dialog.close();
    rows.replaceChildren();summary.replaceChildren();summary.hidden=true;
@@ -131,7 +149,8 @@
    return [...rows.children].map(row=>({
     colour:normal(row.querySelector('[data-field=colour]').value),
     quantity:row.querySelector('[data-field=quantity]').value.trim(),
-    location:row.querySelector('[data-field=location]').value.trim()
+    location:row.querySelector('[data-field=location]').value.trim(),
+    ...(row.dataset.hex?{hex:row.dataset.hex}:{})
    }));
   }
   function update(){
@@ -140,11 +159,14 @@
    $('colour-total').textContent=complete.length===list.length?total(list,draft.fields.unit):
     complete.length+' of '+list.length+' quantities entered';
    [...rows.children].forEach((row,i)=>{
-    const remove=row.querySelector('button');
+    const remove=row.querySelector('.colour-remove');
     remove.disabled=list.length===1;
     remove.setAttribute('aria-label','Remove colour '+(i+1));
     row.setAttribute('aria-label','Colour '+(i+1));
-    swatch(row.querySelector('.colour-chip'),list[i].colour);
+    const shade=row.querySelector('.choose-shade');
+    shade.textContent=list[i].hex||'Pick shade';
+    shade.setAttribute('aria-label','Pick shade for '+(list[i].colour||'colour '+(i+1))+(list[i].hex?' '+list[i].hex:''));
+    swatch(row.querySelector('.colour-chip'),list[i].colour,list[i].hex);
    });
    add.disabled=list.length>=24;
    $('colour-fields').disabled=busy||!!pending;
@@ -156,6 +178,7 @@
    if(rows.children.length>=24)return;
    const row=element('div',null,'colour-row');
    row.setAttribute('role','group');
+   if(hexOrNull(data.hex))row.dataset.hex=hexOrNull(data.hex);
    for(const [id,title,max] of [['colour','Colour',60],['quantity','Quantity',13],['location','Location',120]]){
     const label=element('label',title),input=element('input');
     input.dataset.field=id;input.maxLength=max;input.autocomplete='off';
@@ -167,6 +190,20 @@
     }
     if(id==='location')input.placeholder='Optional';
     label.append(input);row.append(label);
+    if(id==='colour'){
+     const choose=element('button',null,'choose-shade');
+     choose.type='button';choose.hidden=!wheel;
+     choose.onclick=()=>{
+      if(!draft||busy||pending)return;
+      const name=normal(input.value);
+      wheel.open({name:name||draft.fields.name,hex:row.dataset.hex||null,suggested:namedColour(name),
+       onApply:hex=>{
+        if(hex)row.dataset.hex=hex;else delete row.dataset.hex;
+        update();
+       }});
+     };
+     row.append(choose);
+    }
    }
    const remove=element('button','Remove','colour-remove');remove.type='button';
    remove.onclick=()=>{
@@ -210,7 +247,7 @@
   }
   function close(){
    if(busy)return;
-   if(!pending&&(normal(style.value)||values().some(v=>v.colour||v.quantity||v.location!==(draft.fields.location||'')))&&
+   if(!pending&&(normal(style.value)||values().some(v=>v.colour||v.hex||v.quantity||v.location!==(draft.fields.location||'')))&&
       !confirm('Discard the unsaved colours and quantities?'))return;
    draft=null;dialog.close();
    if(pending)report('A colour save is unconfirmed. Select Add colours to retry the saved request.',true);
@@ -239,7 +276,7 @@
    if(busy||!draft||!canCreate()||draft.mode!==mode()||draft.owner!==owner()||draft.id!==(record()?.id||null))return;
    if(!pending){
     const list=validate();if(!list)return;
-    const details=[$('colour-preview').textContent,...list.map(r=>r.colour+' · '+quantityText(r.quantity,draft.fields.unit))];
+    const details=[$('colour-preview').textContent,...list.map(r=>[r.colour,r.hex,quantityText(r.quantity,draft.fields.unit)].filter(Boolean).join(' · '))];
     if(!confirm('Save '+total(list,draft.fields.unit)+' in '+mode().toUpperCase()+' inventory?\n\n'+details.join('\n')))return;
     const body={mode:mode(),request_id:crypto.randomUUID(),source_id:draft.id,version:draft.version,
       base_variant:base(),template:draft.id?null:draft.fields,rows:list,confirm:true};
@@ -269,6 +306,27 @@
    }
    busy=false;forget();draft=null;dialog.close();onSaved(result);
   };
+  function editShade(item){
+   if(!item.active||!canCreate()||busy||pending)return;
+   const previous=hexOrNull(item.hex),scope=mode(),user=owner(),token=epoch;
+   wheel.open({name:joined(item.name,item.variant||item.colour),hex:previous,suggested:namedColour(item.colour),
+    onApply:async hex=>{
+     if(hex===previous)return;
+     if(token!==epoch||user!==owner()||scope!==mode()||!canCreate())throw Error('Refresh the item before saving this shade.');
+     let result;
+     try{
+      result=await api('/api/inventory/colours/shade',{id:item.id,mode:scope,previous,hex});
+     }catch(e){
+      if(e.definitive)throw e;
+      throw Error('The shade save was not confirmed. Retry or refresh the item to check.');
+     }
+     if(token!==epoch)return;
+     const changed=result?.data?.items?.find(i=>i.id===item.id);
+     if(!changed||changed.hex!==hex)throw Error('Refresh the item to check its saved shade.');
+     show(result.data);
+     report(item.colour+(hex?' shade saved.':' custom shade cleared.'));
+    }});
+  }
   function show(next){
    info=next;
    if(!dialog.open&&!pending&&canCreate()){
@@ -298,14 +356,22 @@
     const row=element('div',null,'colour-entry'),link=element('a',item.colour);
     if(item.id===current)row.setAttribute('aria-current','true');
     const chip=element('span',null,'colour-chip');chip.setAttribute('aria-hidden','true');
-    swatch(chip,item.colour);link.prepend(chip);
+    swatch(chip,item.colour,item.hex);link.prepend(chip);
     link.href='/inventory/'+encodeURIComponent(item.id)+'?mode='+mode();
     link.onclick=e=>{
      if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
      e.preventDefault();openItem(item.id);
     };
-    row.append(link,element('small',item.barcode,'muted'),element('span',item.location||'—','muted'),
+    const name=element('div',null,'colour-name');
+    name.append(link);
+    if(hexOrNull(item.hex))name.append(element('span',item.hex,'shade-code'));
+    row.append(name,element('small',item.barcode,'muted'),element('span',item.location||'—','muted'),
       element('strong',item.active?quantityText(item.quantity,item.unit):'Archived'));
+    if(item.active&&wheel&&canCreate()){
+     const edit=element('button',item.hex?'Edit shade':'Set shade','edit-shade');
+     edit.type='button';edit.setAttribute('aria-label',edit.textContent+' for '+item.colour);
+     edit.onclick=()=>editShade(item);row.append(edit);
+    }
     items.append(row);
    }
    summary.append(items);
@@ -317,7 +383,7 @@
    }
    summary.append(actions);
   }
-  return {open,show,clear,isOpen:()=>dialog.open||!!pending};
+  return {open,show,clear,isOpen:()=>dialog.open||!!pending||!!wheel?.isOpen()};
  }
  window.StockColours={mount};
 })();

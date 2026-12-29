@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const site='https://inventory.example.invalid';
 const source=file=>readFileSync('production_history/static/'+file);
 const scripts={'/inventory.js':'inventory.js','/stock-catalogue.js':'stock_catalogue.js',
- '/barcode-input.js':'barcode-input.js','/stock-colours.js':'stock-colours.js'};
+ '/barcode-input.js':'barcode-input.js','/colour-wheel.js':'colour-wheel.js','/stock-colours.js':'stock-colours.js'};
 const base={id:randomUUID(),barcode:'CU-S-00190000',active:true,quantity:null,is_test:false,uncounted:true,
  version:0,aliases:[],product_id:randomUUID(),data:{name:'Sample travel cup',variant:'16 oz',kind:'item',
  unit:'each',location:'Tray A',reorder_level:'1',notes:''}};

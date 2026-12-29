@@ -6,6 +6,10 @@ import re
 
 UUID = re.compile(r'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
 
+def valid_shade(value):
+    return value is None or (isinstance(value,str) and re.fullmatch(r'#[a-fA-F0-9]{6}',value) is not None)
+
+
 def install(app, provider, session, enabled, root, failure):
     from inventory_sales import install as install_sales_lookup
     install_sales_lookup(app, provider, session, enabled, failure)
@@ -53,14 +57,15 @@ def install(app, provider, session, enabled, root, failure):
         if not allowed(me) or not me.get('user_id') or (owner and me['user_id']!=owner):
             raise failure('ACCESS_DENIED',403)
         if payload.get('mode') not in ('test','live'):raise failure('INVALID_REQUEST',400)
-        endpoint='custom_u_stock_colours_190' if payload['op'] in ('detail','create') else 'custom_u_stocktake_188'
+        endpoint={'detail':'custom_u_stock_colours_190','create':'custom_u_stock_shades_191',
+                  'shade':'custom_u_stock_shades_191'}.get(payload['op'],'custom_u_stocktake_188')
         result=parse(provider.call('/rest/v1/rpc/'+endpoint,rec['token'],{'payload':payload},limit=4*1024*1024))
         if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
         if 'error' in result:
             code=result['error']
             raise failure(code,{'ACCESS_DENIED':403,'NOT_FOUND':404,'CODE_IN_USE':409,
                                'VERSION_CONFLICT':409,'ID_CONFLICT':409,'ALREADY_COUNTED':409,
-                               'DUPLICATE_COLOUR':409,'GROUP_CHANGED':409,'GROUP_EXISTS':409}.get(code,400))
+                               'SHADE_CONFLICT':409,'DUPLICATE_COLOUR':409,'GROUP_CHANGED':409,'GROUP_EXISTS':409}.get(code,400))
         after=provider.access(rec['token'])
         if after.get('user_id')!=me['user_id'] or not allowed(after):raise failure('ACCESS_DENIED',403)
         return result
@@ -72,6 +77,21 @@ def install(app, provider, session, enabled, root, failure):
     @app.get('/sales-scanner.js')
     def sales_scanner_script():
         return app.response_class((root/'static/sales-scanner.js').read_bytes(),mimetype='text/javascript')
+
+    @app.get('/colour-wheel.js')
+    def stock_wheel_script():
+        return app.response_class((root/'static/colour-wheel.js').read_bytes(),mimetype='text/javascript')
+
+    @app.post('/api/inventory/colours/shade')
+    def stock_shade():
+        request.max_content_length=1024
+        body=request.get_json()
+        if (not isinstance(body,dict) or set(body)!={'mode','id','hex','previous'}
+                or not isinstance(body['id'],str) or not UUID.fullmatch(body['id'])):
+            raise failure('INVALID_REQUEST',400)
+        if not valid_shade(body['hex']) or not valid_shade(body['previous']):
+            raise failure('INVALID_SHADE',400)
+        return jsonify(stocktake({'op':'shade',**body}))
 
     @app.get('/stock-colours.js')
     def stock_colours_script():
@@ -94,10 +114,12 @@ def install(app, provider, session, enabled, root, failure):
               or type(body['version']) is not int or body['version']<0 or body['template'] is not None):
             raise failure('INVALID_REQUEST',400)
         for row in body['rows']:
-            if (not isinstance(row,dict) or set(row)!={'colour','quantity','location'}
-                or not all(isinstance(v,str) for v in row.values()) or not row['colour'].strip()
+            if (not isinstance(row,dict) or set(row)-{'hex'}!={'colour','quantity','location'}
+                or not all(isinstance(row[k],str) for k in ('colour','quantity','location')) or not row['colour'].strip()
                 or len(row['colour'])>60 or len(row['location'])>120):
                 raise failure('INVALID_COLOUR',400)
+            if not valid_shade(row.get('hex')):
+                raise failure('INVALID_SHADE',400)
             if not re.fullmatch(r'(0|[1-9][0-9]{0,8})([.][0-9]{1,3})?',row['quantity']):
                 raise failure('INVALID_OPENING',400)
         result=stocktake({'op':'create',**body})

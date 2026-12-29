@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const source=file=>readFileSync('production_history/static/'+file);
 const site='https://inventory.example.invalid';
-const files={'/stock-colours.js':'stock-colours.js','/inventory.js':'inventory.js','/stock-catalogue.js':'stock_catalogue.js',
+const files={'/colour-wheel.js':'colour-wheel.js','/stock-colours.js':'stock-colours.js','/inventory.js':'inventory.js','/stock-catalogue.js':'stock_catalogue.js',
  '/barcode-input.js':'barcode-input.js','/workspace.css':'workspace.css'};
 const items=['9.000',null,'0.000','0.000'].map((quantity,i)=>({
  id:randomUUID(),barcode:'CU-S-5100000'+i,is_test:false,active:i!==3,version:1,

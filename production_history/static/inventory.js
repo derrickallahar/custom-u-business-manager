@@ -8,6 +8,8 @@
  const dashboardScan=detailPage?null:new URLSearchParams(location.hash.slice(1)).get('scan');
  if(dashboardScan!==null)history.replaceState(history.state,'',location.pathname+location.search);
  const errors={
+  INVALID_SHADE:'Enter a six-digit hex colour, for example #3478BD.',
+  SHADE_CONFLICT:'This shade changed. Close the colour wheel and refresh the item before trying again.',
   INVALID_COLOUR:'Check colour names, locations and the combined size and colour length.',
   DUPLICATE_COLOUR:'That colour already has an item. Check other colours and archived items. No new counts were added.',
   GROUP_CHANGED:'The base item has changed. Refresh its details and check the name, size and unit.',
