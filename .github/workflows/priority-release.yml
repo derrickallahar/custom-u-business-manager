@@ -1,0 +1,51 @@
+name: Verify the production queue release
+on:
+  push:
+    branches: [checks/priority-186]
+    paths: ['.github/workflows/priority-release.yml']
+permissions: {}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check public page versions and signed-out access
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request, urllib.error
+          origin = 'https://manager.custom-u.com'
+          def check(path, data=None):
+              request = urllib.request.Request(origin + path, data=data, headers={
+                  'Origin':origin, 'Content-Type':'application/json', 'Cache-Control':'no-cache'})
+              try:
+                  with urllib.request.urlopen(request, timeout=12) as response:
+                      if data is not None or path.startswith('/api/'):
+                          raise AssertionError('Expected sign-in')
+                      assert response.url.startswith(origin + '/')
+                      return response.read(120000).decode()
+              except urllib.error.HTTPError as error:
+                  if path.startswith('/api/') and error.code in (401,403):
+                      return 'private'
+                  raise
+          for attempt in range(12):
+              if json.loads(check('/healthz')).get('priority') == 'queue-186':
+                  break
+              time.sleep(10)
+          else:
+              raise AssertionError('Queue release unavailable')
+          print('Health marker verified')
+          for path, marker in [
+              ('/priority?mode=live','Production queue'),
+              ('/priority.js','Record first proof'),
+              ('/priority.css','#priority-page'),
+              ('/jobs?mode=live','priority-link'),
+              ('/jobs.js','QUEUE_CHECKS_REQUIRED'),
+              ('/workspace-assets/workspace-shell.js','Priority queue'),
+              ('/hr/reports','/staff-reports.js?v=186'),
+              ('/staff-reports.js','queue_counts')]:
+              assert marker in check(path), path
+              print('Verified',path)
+          assert check('/api/priority', b'{"op":"list","is_test":true}') == 'private'
+          assert check('/api/hr/reports') == 'private'
+          print('Queue and reports both require sign-in')
+          PY
