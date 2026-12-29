@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Production queue | Custom U</title>
+  <link href="/priority.css?v=184" rel="stylesheet">
+  <script src="/priority.js?v=184" defer></script>
+</head>
+<body>
+<main id="priority-page">
+  <div class="pq-line">
+    <div>
+      <a id="jobs-link" href="/jobs">Jobs &amp; production</a>
+      <h1>Production queue</h1>
+    </div>
+    <div class="pq-tools">
+      <a id="performance-link" href="/hr/reports">Reports &amp; KPIs</a>
+      <a href="/">Workspace</a>
+      <button id="logout" type="button" hidden>Sign out</button>
+    </div>
+  </div>
+  <p id="status" role="status" aria-live="polite">Loading the queue…</p>
+  <div id="workspace" hidden>
+    <form id="filters" class="pq-tools">
+      <label>Records<select id="mode"><option value="test">TEST · Practice jobs</option><option value="live">LIVE · Real jobs</option></select></label>
+      <label>Queue status<select id="state">
+        <option value="">All open jobs</option>
+        <option value="ready">Ready to start</option>
+        <option value="active">In progress</option>
+        <option value="blocked">On hold</option>
+        <option value="checking">Awaiting checks</option>
+        <option value="done">Checks complete</option>
+        <option value="unassigned">Unscheduled</option>
+      </select></label>
+      <label class="pq-grow">Find a job<input type="search" id="query" maxlength="100" placeholder="Job number or title"></label>
+      <button type="submit" id="refresh">Search / refresh</button>
+    </form>
+    <div class="pq-line pq-help">
+      <span id="scope"></span>
+      <span>Lower numbers go first. Equal priorities use the earliest deadline. All times are in Nassau.</span>
+    </div>
+    <section class="pq-board" aria-label="Production jobs">
+      <div class="pq-grid pq-heading" aria-hidden="true">
+        <span>Priority</span><span>Job</span><span>Stage due</span><span>Status</span><span>Action</span>
+      </div>
+      <div id="rows"></div>
+    </section>
+    <div class="pq-line pq-pages">
+      <span id="range" aria-live="polite"></span>
+      <div class="pq-tools"><button id="prev" type="button">Previous</button><button id="next" type="button">Next</button></div>
+    </div>
+  </div>
+  <dialog id="editor" aria-labelledby="job-title">
+    <div class="pq-line">
+      <strong id="job-ref"></strong>
+      <button type="button" id="close">Close</button>
+    </div>
+    <h2 id="job-title"></h2>
+    <div class="pq-line">
+      <span id="job-summary"></span>
+      <a id="open-job" href="/jobs">Open job &amp; workflow</a>
+    </div>
+    <p id="stage-warning" class="pq-notice" hidden></p>
+    <section id="detail">
+      <h3>Instructions</h3>
+      <p class="pq-text" id="brief"></p>
+      <p class="pq-text" id="last-note"></p>
+      <p id="milestones"></p>
+      <h3>Release checks</h3>
+      <ul id="signatures"></ul>
+    </section>
+    <form id="action-form">
+      <fieldset id="fields">
+        <label>Action<select id="action" required></select></label>
+        <p id="hint"></p>
+        <fieldset id="rank-fields" hidden disabled>
+          <label>Priority<input type="number" id="rank" min="1" max="9999" required></label>
+        </fieldset>
+        <fieldset id="plan-fields" hidden disabled>
+          <div class="pq-pair">
+            <label>Stage due in Nassau<input id="due" type="datetime-local" required></label>
+            <label>First proof<select id="complexity">
+              <option value="none">No design required</option>
+              <option value="simple">Simple · 4 working hours</option>
+              <option value="moderate">Moderate · 1 working day</option>
+              <option value="complex">Complex · 2 working days</option>
+            </select></label>
+            <label>Production owner<select id="owner" required></select></label>
+            <label>Order checker<select id="assistant" required></select></label>
+          </div>
+          <label>Final reviewer<select id="cover"></select></label>
+          <p id="staff-guide" hidden>Ask an administrator to confirm both staff roles and job access before scheduling.</p>
+          <label>Job notes and special instructions<textarea id="instructions" required maxlength="1500" rows="4" placeholder="Artwork version, dimensions, finish and anything to check before packing"></textarea></label>
+        </fieldset>
+        <label id="documented-label" hidden>Are dimensions, artwork, finish and instructions already recorded?
+          <select id="documented" required disabled>
+            <option value="">Choose a response</option>
+            <option value="yes">Yes, details are complete</option>
+            <option value="no">No, explain what is missing below</option>
+          </select>
+        </label>
+        <label><span id="note-label">Note</span><textarea id="note" minlength="3" maxlength="500" rows="2" required></textarea></label>
+        <label id="pause-label" hidden><input type="checkbox" id="pause" disabled> Exclude this documented hold from the first proof deadline</label>
+        <label id="missed-label" hidden>Confirmed missed check, only after reviewing the cause
+          <select id="missed" disabled>
+            <option value="">No confirmed miss</option>
+            <option value="production">Production</option>
+            <option value="assistant">Order check</option>
+            <option value="both">Both checks</option>
+          </select>
+        </label>
+        <label id="confirm-label" hidden><input type="checkbox" id="confirm"> <span id="confirmation"></span></label>
+        <button type="submit" class="primary" id="save">Save</button>
+      </fieldset>
+    </form>
+    <p id="feedback" role="status" aria-live="polite" tabindex="-1"></p>
+    <button id="reload" type="button" hidden>Reload queue</button>
+    <details id="trail">
+      <summary>Queue history</summary>
+      <ol id="events"></ol>
+    </details>
+  </dialog>
+</main>
+</body>
+</html>

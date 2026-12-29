@@ -8,6 +8,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 from flask import jsonify, request, send_file
 from workspace_codec import parse
+from queue_kpis import queue_counts, rating
+from staff_access import can
 
 NASSAU = ZoneInfo('America/Nassau')
 
@@ -47,13 +49,14 @@ def describe(row, now):
 def score(rows, definitions, now):
     # Pool eligible cases before weighting. A quiet week cannot cancel a busy one.
     reviews, deadlines, pending = defaultdict(list), defaultdict(list), defaultdict(int)
-    periods = {}
+    periods, expected = {}, defaultdict(int)
     for row in rows:
         describe(row, now)
         key = row['employee_id'], row['quarter']
         periods[key] = row['lane']
         if row['waived']:
             continue
+        expected[key] += 1
         if row['state'] == 'acknowledged':
             reviews[key].append(row['evidence'])
         elif row['state'] in ('submitted', 'returned'):
@@ -79,7 +82,12 @@ def score(rows, definitions, now):
         due = deadlines[key]
         points = sum(Decimal(x['credit']) for x in due)*5/len(due) if due else None
         total = role if points is None or role is None else role * Decimal('.95') + points
-        results.append(dict(employee_id=key[0], quarter=key[1], measures=measures,
+        provisional = key[1] >= quarter(now) or len(reviews[key]) < expected[key] or any(
+            r['employee_id'] == key[0] and r['deadline_quarter'] == key[1] and not r['waived']
+            and r['credit'] is None for r in rows)
+        results.append(dict(reviewed=len(reviews[key]), expected=expected[key], weight_covered=total_weight,
+            provisional=provisional, rating=rating(rounded(total)) if total is not None and not provisional else None,
+            employee_id=key[0], quarter=key[1], measures=measures,
             role_score=rounded(role) if role is not None else None,
             report_points=rounded(points) if points is not None else None,
             total=rounded(total) if total is not None else None,
@@ -196,8 +204,21 @@ def install(app,provider,session,enabled,root,failure):
         if 'error' in response:
             err=response['error']
             raise failure(err,{'ACCESS_DENIED':403,'NOT_FOUND':404,'VERSION_CONFLICT':409,'INVALID_TRANSITION':409}.get(err,400))
+        if payload.get('op')=='get':
+            row=response['report']
+            if (not row['waived'] and row['state']!='acknowledged' and can(me,'jobs.view')
+                    and row['starts']<=local(response['now']).date().isoformat()):
+                # Use only the report and subject returned by the access-checked RPC.
+                args={'op':'evidence','is_test':False,'employee_id':row['employee_id'],
+                      'from':row['starts'],'through':row['ends']}
+                raw=provider.call('/rest/v1/rpc/custom_u_queue_184',rec['token'],{'p':args},limit=8*1024*1024)
+                facts=parse(raw)
+                if isinstance(facts,dict) and isinstance(facts.get('data'),list):
+                    row['queue_counts']=queue_counts(row,response['now'],facts)
+                else:
+                    row['queue_unavailable']=True
         after=provider.access(rec['token'])
-        if not me.get('user_id') or after.get('user_id')!=me['user_id'] or after.get('role')!=me.get('role'):
+        if not me.get('user_id') or after.get('user_id')!=me['user_id'] or after.get('role')!=me.get('role') or after.get('permissions')!=me.get('permissions'):
             raise failure('ACCESS_DENIED',403)
         return response
 

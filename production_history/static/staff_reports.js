@@ -247,6 +247,8 @@ function scores(choices){
    section.append(stats([{label:'Quarterly score',value:percent(s.total)},{label:'Role performance',value:percent(s.role_score)},
     {label:'Reporting credit',value:s.report_points==null?'No reports due':Number(s.report_points).toFixed(2)+' / 5'},
     {label:'Awaiting review',value:s.pending_review}]));
+   if(s.reviewed!=null) section.append(el('p',(s.provisional?'Provisional':s.rating||'Awaiting evidence')+
+     ' · '+s.reviewed+' of '+s.expected+' reports reviewed · '+s.weight_covered+'% of role weights with cases'));
    section.append(el('p',s.due+' due · '+s.on_time+' on time · '+s.late+' late · '+s.missed+' missed'));
    section.append(muted('Only reviewed cases count towards role performance. Targets guide the review. Measures with no eligible cases are excluded.'));
    for(const m of s.measures){
@@ -373,10 +375,25 @@ function makeMeasures(r,def,edit,review){
  const p=panel('KPI evidence'),rows={};
  p.id='report-evidence';
  p.append(muted(edit||review?'Enter counts for this period. Successes are eligible cases that met the standard. Enter zero in both boxes if no cases applied. Exclude approved exceptions and describe them in the report.':'Results show how many eligible cases met the standard. Approved exceptions and measures with no eligible cases are excluded.'));
+ if(r.queue_unavailable)p.append(el('p','Queue evidence is unavailable. Verify job history before confirming counts.','note bad'));
+ if(Object.keys(r.queue_counts||{}).length){
+  p.append(el('p','Live queue activity fills empty counts. Check saved entries against current figures and include any work outside the queue. Proofs and handoffs count when due. Pending checks are excluded.','note'));
+  p.append(link('Open production priority queue','/priority?mode=live'));
+ }
  if(review)p.append(el('p','Check the evidence before acknowledging. Include a note if you change any counts.','note'));
  for(const m of def.measures){
-  const old=r.evidence?.[m.key];
+  const source=r.queue_counts?.[m.key];
+  const saved=r.evidence?.[m.key];
+  const old=saved??(edit&&source?.eligible?source:null);
   const desc=box('',highlight(m.label),muted(m.weight+'% weight · '+m.target+'% target'),muted(m.hint||''));
+  if(source){
+   desc.append(highlight('Queue · '+source.passed+' of '+source.eligible+(source.pending?' · '+source.pending+' pending':'')));
+   if(source.exceptions.length){
+    const list=el('details');list.append(el('summary','Misses and pending checks (up to 20)'));
+    for(const item of source.exceptions)list.append(muted(item.ref+' · '+(item.pending?'Pending':'Missed')+' · '+instant(item.at)));
+    desc.append(list);
+   }
+  }
   if(edit||review){
    const passed=field('number',old?.passed),eligible=field('number',old?.eligible);
    const result=el('span',null,'pill');
@@ -389,6 +406,12 @@ function makeMeasures(r,def,edit,review){
    for(const f of [passed,eligible]){f.min='0';f.max='1000000';f.step='1';f.inputMode='numeric';f.oninput=show;}
    show();
    passed.setAttribute('aria-label',m.label+' successes');eligible.setAttribute('aria-label',m.label+' eligible');
+   if(source&&saved&&(source.passed!==saved.passed||source.eligible!==saved.eligible)){
+    desc.append(muted('Saved counts differ from the current queue.'));
+    desc.append(btn('Use queue counts',()=>{
+     passed.value=source.passed;eligible.value=source.eligible;dirty=true;show();
+    }));
+   }
    rows[m.key]={passed,eligible};
    p.append(box('measure item',desc,label('Successes',passed),label('Eligible',eligible),result));
   }else p.append(box('bar item',box('fill',desc),highlight(old?.eligible?old.passed+' of '+old.eligible+' · '+percent(100*old.passed/old.eligible):old?'N/A':'Pending')));

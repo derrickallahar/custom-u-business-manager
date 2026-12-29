@@ -29,6 +29,7 @@
         ['Dashboard','/','▦',true],['Customers','/customers','♙',enabled&&can('customers.view')],
         ['Quotes','/quotes','▤',enabled&&can('quotes.view')],['Invoices','/invoices','▣',enabled&&can('invoices.view')],
         ['Payments','/payments','↔',enabled&&can('payments.view')],['Statements','/statements','▤',enabled&&admin()],
+        ['Priority queue','/priority?mode=live','⇅',enabled&&can('jobs.view')],
         ['Production','/jobs','⚙',enabled&&can('jobs.view')]]],
       ['People',[[admin()?'Staff Reports':'My Reports','/hr/reports','▤',enabled],['HR & time clock','/hr','◷',enabled],['Onboarding','/hr/onboarding','✓',enabled&&session.onboarding_enabled===true],['Payroll & payslips','/hr/payroll','▣',enabled&&session.payroll_enabled===true],['Team hub','/team','▤',enabled]]],
       ['Products & proposals',[

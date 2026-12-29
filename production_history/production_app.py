@@ -36,7 +36,16 @@ class Supabase:
                 if len(data)>limit:raise Failure('RESPONSE_TOO_LARGE')
                 return data
         except error.HTTPError as e:
-            status=e.code;e.close()
+            status=e.code
+            if path in ('/rest/v1/rpc/custom_u_production_workflow_162','/rest/v1/rpc/custom_u_jobs_103') and status == 400:
+                try:
+                    err=json.loads(e.read(8192))
+                except (ValueError, OSError):
+                    err={}
+                if isinstance(err,dict) and err.get('message') in ('QUEUE_CHECKS_REQUIRED','QUEUE_ON_HOLD','QUEUE_HANDOFF_REQUIRED'):
+                    e.close()
+                    raise Failure(err['message'],409) from None
+            e.close()
             if status==429:raise Failure('PLEASE_WAIT_AND_TRY_AGAIN',429) from None
             if status in (400,401,403):raise Failure('SIGN_IN_OR_ACCESS_REJECTED',401) from None
             raise Failure('PROVIDER_REQUEST_FAILED') from None
@@ -212,7 +221,7 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     @app.get('/healthz')
     def health():return jsonify(status='ok',service='production-staff-102',payment_receipt_format='stamped-invoice',
                                 payment_receipt_greeting='named-contact',document_email_templates='your-project',
-                                inventory='stock-ledger' if crm_enabled else 'disabled')
+                                inventory='stock-ledger' if crm_enabled else 'disabled',priority='queue-186' if crm_enabled else 'disabled')
     @app.get('/')
     def index():return app.response_class((ROOT/'static/index.html').read_bytes(),mimetype='text/html')
     @app.get('/app.js')
@@ -310,6 +319,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_artwork(app,provider,session,crm_enabled,ROOT,Failure)
     from jobs_api import install as install_jobs
     install_jobs(app,provider,session,crm_enabled,ROOT,Failure)
+    from priority_api import install as install_priority
+    install_priority(app,provider,session,crm_enabled,ROOT,Failure)
     from crm_api import install
     install(app,provider,session,crm_enabled,ROOT,Failure)
     from backup_api import install as install_backup

@@ -1,7 +1,7 @@
 """Shared interface assets for the existing authenticated application pages."""
 from flask import request
 
-PAGES = frozenset(('/hr/reports','/customer-accounts','/deleted-documents','/proofs','/proof-responses','/quote-responses','/inventory','/', '/customers', '/quotes', '/invoices', '/payments',
+PAGES = frozenset(('/priority','/hr/reports','/customer-accounts','/deleted-documents','/proofs','/proof-responses','/quote-responses','/inventory','/', '/customers', '/quotes', '/invoices', '/payments',
     '/credits', '/statements', '/jobs', '/products', '/mockups', '/catalogues',
     '/account', '/hr', '/team', '/staff', '/admin-controls', '/reminders', '/legacy-balances', '/opening-balances',
     '/quotes/carryover', '/customers/import', '/customers/reviewed-import', '/products/csv-import', '/products/bulk-pricing',
@@ -42,7 +42,7 @@ def install(app, root):
         if (request.path in PAGES or request.endpoint in ('training_page','onboarding_page','payroll_page','inventory_page','artwork_page', 'product_detail_page','shopvox_quote_page','shopvox_invoice_page','product_group_page','creation_page')) and response.status_code == 200 and response.mimetype == 'text/html':
             html = response.get_data(as_text=True)
             additions = ('<link rel="stylesheet" href="/workspace-assets/workspace.css?v=185">'
-                         '<script src="/workspace-assets/workspace-shell.js?v=185" defer></script>'
+                         '<script src="/workspace-assets/workspace-shell.js?v=186" defer></script>'
                          '<script src="/workspace-assets/workspace-clock.js?v=130" defer></script>'
                          '<script src="/workspace-assets/page-navigation.js?v=132" defer></script>'
                          '<script src="/workspace-assets/new-page.js?v=123" defer></script>'
