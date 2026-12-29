@@ -110,6 +110,11 @@ with sync_playwright() as pw:
     step('back','list-card')
     el('search').fill(scan.text)
     el('search').press('Enter')
+    expect(el('scan-popup')).to_be_visible()
+    expect(el('scan-balance')).to_contain_text('24 each')
+    page.locator('[data-scan-action="issue"]').click()
+    expect(el('movement-kind')).to_have_value('issue')
+    expect(el('quantity')).to_be_focused()
     expect(el('summary')).to_be_visible()
     expect(el('stock')).to_have_text('24 each')
     assert len(calls)==2

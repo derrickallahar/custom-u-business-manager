@@ -19,7 +19,7 @@
   if(!root)return null;
   const get=k=>root.querySelector('[data-area="'+k+'"]');
   const fields=['product_id','width','height','dimension_unit','pieces','finish'];
-  let result=null,signature='',revision=0,focusPending=false;
+  let result=null,signature='',revision=0,focusPending=false,scan=null;
   const input=()=>Object.fromEntries(fields.map(k=>[k,get(k).value]));
   get('product_id').replaceChildren(...[...products].map(([id,p])=>new Option(p.name,id)));
   const spec=()=>products.get(get('product_id').value);
@@ -40,7 +40,7 @@
    get('product-note').textContent=spec()?.name==='Perforated window vinyl'?'Digitally printed perforated window vinyl, including optically clear lamination.':'Digitally printed permanent adhesive vinyl, including UV lamination.';
   }
   function clear(){
-   revision++;focusPending=false;result=null;signature='';get('width').value='';get('height').value='';
+   scan=null;revision++;focusPending=false;result=null;signature='';get('width').value='';get('height').value='';
    get('dimension_unit').value='in';get('pieces').value='1';get('product_id').value=defaultProduct;finishOptions();
    get('price').textContent='';get('detail').textContent=spec().note;update();
   }
@@ -57,7 +57,7 @@
    update();
   }
   for(const k of fields){get(k).oninput=invalidate;get(k).onchange=invalidate;}
-  get('product_id').oninput=get('product_id').onchange=()=>{finishOptions();invalidate();get('detail').textContent=spec()?.note||'Choose a vinyl product.';};
+  get('product_id').oninput=get('product_id').onchange=()=>{scan=null;finishOptions();invalidate();get('detail').textContent=spec()?.note||'Choose a vinyl product.';};
   get('calculate').onclick=()=>run(async()=>{
    if(!editable(true))return;
    const body=input(),key=JSON.stringify(body),start=++revision;
@@ -79,13 +79,13 @@
      get('detail').textContent+=' The saved product changed. Review the updated result, then add it again.';
      throw Error('The vinyl rate or product details changed. Review the updated calculation, then add the item again.');
     }
-    onAdd(current.line);
+    onAdd(scan?scan.transform(current.line):current.line);
     result=null;signature='';get('detail').textContent+=' Added to the document. Calculate again to add another size.';
    }catch(error){if(start===revision&&result===previous){result=null;signature='';get('price').textContent='';}throw error;}
    finally{update();}
   });
   clear();
-  return {update,clear,accepts:id=>products.has(id),open:id=>{if(products.has(id)&&id!==get('product_id').value){get('product_id').value=id;finishOptions();invalidate();get('detail').textContent=spec().note;}root.open=true;focusPending=true;update();root.scrollIntoView?.({behavior:'smooth',block:'center'});}};
+  return {update,clear,clearStock:()=>{if(scan)clear();},accepts:id=>products.has(id),open:(id,scanned=null)=>{if(scanned||scan)clear();scan=scanned;if(products.has(id)&&id!==get('product_id').value){get('product_id').value=id;finishOptions();invalidate();get('detail').textContent=spec().note;}if(scan?.variant)get('product-note').textContent+=' · '+scan.variant;root.open=true;focusPending=true;update();root.scrollIntoView?.({behavior:'smooth',block:'center'});}};
  }
  window.CustomUAreaPicker=Object.freeze({mount,messages});
 })();

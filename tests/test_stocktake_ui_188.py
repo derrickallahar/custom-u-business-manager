@@ -129,6 +129,10 @@ def stocktake(page, provider):
     expect(search).to_be_focused()
     page.keyboard.type(scanned[0])
     page.keyboard.press('Enter')
+    expect(page.locator('#scan-popup')).to_be_visible()
+    expect(page.locator('#scan-balance')).to_contain_text('first count')
+    page.locator('[data-scan-action="opening"]').click()
+    expect(opening).to_be_focused()
     expect(barcode).to_contain_text(codes[0])
     expect(opening).to_be_visible()
     assert len(calls) == 3
@@ -139,6 +143,8 @@ def stocktake(page, provider):
     page.locator('#back').click()
     search.fill(supplier)
     page.locator('#filters button[type=submit]').click()
+    expect(page.locator('#scan-barcode')).to_contain_text(supplier)
+    page.locator('[data-scan-action="view"]').click()
     expect(barcode).to_contain_text(codes[0])
     expect(opening).to_be_visible()
     assert len(calls) == 4 and calls[-1][1]['op'] == 'link'
@@ -183,6 +189,7 @@ def stocktake(page, provider):
     page.locator('#state').select_option('uncounted')
     expect(checks).to_have_count(1)
     search.fill(scanned[1])  # Internal labels work even with no scanner suffix.
+    page.locator('[data-scan-action="opening"]').click()
     expect(barcode).to_contain_text(codes[1])
     opening.fill('0')
     page.locator('#opening-location').fill('Empty shelf')
@@ -221,6 +228,7 @@ def admin_item(page, code, uncounted):
     page.goto(ORIGIN + '/inventory?mode=live')
     page.locator('#search').fill(code)
     page.locator('#search').press('Enter')
+    page.locator('[data-scan-action="view"]').click()
     barcode = page.locator('#item-barcode')
     stock = page.locator('#stock')
     delete = page.locator('#delete-item')

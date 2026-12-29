@@ -3,7 +3,7 @@ let documentActions=null;
 let editingFinalised=false;
 let paymentRequest=0,paymentBusy=false;
 const creationPage=location.pathname==='/invoices/new';
-let pricingPicker=null;
+let pricingPicker=null,salesScanner=null;
 let discountControls=null;
 
 let access102=null;
@@ -21,14 +21,14 @@ const isDirect=()=>record?.quote_id===null&&record?.quote_snapshot?.source==='di
 let record=null,defaults='',page=1,busy=false,dirty=false,customerDays=null,autoDue=null;
 const messages={INVOICE_FINANCIAL_HISTORY:'This invoice has payment or credit history. You can revise its text and billing details; use the credit/refund workflow to correct amounts, invoice date or VAT classifications.',SAVED_PARTIES_LOCKED:'The customer identity on a finalised document cannot be replaced.',FINALISED_DOCUMENT_REQUIRED:'Reopen the latest saved document before editing.',ADMIN_DISCOUNT_REQUIRED:'An administrator must approve this discount. Ask an administrator to save this draft, or use the approved customer discount button and save again.',NUMBERING_EXHAUSTED:'The document numbering limit has been reached. Contact the administrator.',INVALID_LINES:'Check each item description, quantity, unit, price, discount and VAT.',INVALID_AMOUNTS:'Check the item quantities, prices, discounts and VAT rates.',CUSTOMER_INACTIVE:'Choose an active customer.',CONTACT_INVALID:'Choose an active contact belonging to this customer.',INVALID_INVOICE_ITEMS:'Enter an invoice title and valid items.',INVALID_QUOTE:'Check the title, item descriptions, dates and amounts.',BUSINESS_PROFILE_REQUIRED:'Save your business details before creating an invoice.',ID_CONFLICT:'This draft was already saved with different details. Open it from Saved invoices before continuing.',VERSION_CONFLICT:'This invoice changed in another session. Your unsaved changes are still here. Copy them before reopening the saved invoice.',INVOICE_LOCKED:'This invoice is finalised and locked.',FINALISED_QUOTE_REQUIRED:'Finalise the quote before creating an invoice.',INVALID_DATES:'Check the invoice and due dates. An earlier supply/payment date cannot be after the invoice date.',DOCUMENT_TYPE_REQUIRED:'Choose the document type.',INVALID_INVOICE:'Check the billing details and text lengths.',INVALID_TAX_CODES:'Check each item’s VAT classification.',RECIPIENT_TAX_DETAILS_REQUIRED:'Enter the customer’s billing address and VAT ID before finalising a VAT Invoice.',SUPPLIER_TAX_ID_REQUIRED:'The document has no saved supplier VAT ID. Update business details before creating a new document.',TAX_CLASSIFICATION_REQUIRED:'Classify each zero-VAT item as zero-rated or exempt before finalising.',CONFIRM_REQUIRED:'Review the saved invoice and tick the confirmation.',INVOICE_LIMIT_REACHED:'The invoice storage limit has been reached.'};
 function status(s){el('status').textContent=s;el('issue-message').textContent=s;}
-function clearPrivate(){documentActions?.clear();clearPayments();editingFinalised=false;window.CustomUShopVox?.clear();flyerPicker?.clear();brochurePicker?.clear();areaPicker?.clear();pricingPicker?.clear();profile=null;selectedCustomer=null;selectedContact=null;for(const id of ['direct-lines','customer-results','product-results','selected-customer','customer-count','product-count'])el(id).replaceChildren();access102=null;record=null;dirty=false;el('workspace').hidden=true;el('form').hidden=true;el('issue-section').hidden=true;el('confirmed').checked=false;el('rows').replaceChildren();el('items').replaceChildren();for(const id of ['identity','heading','state','parties','totals','count','source-link'])el(id).textContent='';el('payment-link').hidden=true;el('payment-link').removeAttribute('href');el('print').removeAttribute('href');el('source-link').removeAttribute('href');el('workspace').querySelectorAll('input,textarea,select').forEach(x=>x.value='');}
-async function api(path,body){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);try{const r=await fetch(path,{method:body?'POST':'GET',signal:controller.signal,credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});if(!r.ok){let d={};try{d=await r.json();}catch{}if(r.status===401||r.status===403){clearPrivate();throw Error('Access ended. Open the sign-in link to continue.');}throw Error((path==='/api/products/configured-price'?window.CustomUPricingPicker?.messages[d.error]:null)||(path==='/api/products/area-price'?window.CustomUAreaPicker?.messages[d.error]:null)||messages[d.error]||'The result is not confirmed. Check saved invoices before retrying and keep unsaved changes.');}return await r.json();}catch(error){if(error.name==='AbortError')throw Error('The connection timed out and loading has stopped. Any open draft is still here. If you were saving, reopen the saved document to check whether it completed before retrying.');throw error;}finally{clearTimeout(timer);}}
+function clearPrivate(){salesScanner?.clear();documentActions?.clear();clearPayments();editingFinalised=false;window.CustomUShopVox?.clear();flyerPicker?.clear();brochurePicker?.clear();areaPicker?.clear();pricingPicker?.clear();profile=null;selectedCustomer=null;selectedContact=null;for(const id of ['direct-lines','customer-results','product-results','selected-customer','customer-count','product-count'])el(id).replaceChildren();access102=null;record=null;dirty=false;el('workspace').hidden=true;el('form').hidden=true;el('issue-section').hidden=true;el('confirmed').checked=false;el('rows').replaceChildren();el('items').replaceChildren();for(const id of ['identity','heading','state','parties','totals','count','source-link'])el(id).textContent='';el('payment-link').hidden=true;el('payment-link').removeAttribute('href');el('print').removeAttribute('href');el('source-link').removeAttribute('href');el('workspace').querySelectorAll('input,textarea,select').forEach(x=>x.value='');}
+async function api(path,body){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),30000);try{const r=await fetch(path,{method:body?'POST':'GET',signal:controller.signal,credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});if(!r.ok){let d={};try{d=await r.json();}catch{}if(r.status===401||r.status===403){clearPrivate();throw Error('Access ended. Open the sign-in link to continue.');}throw Error((path.startsWith('/api/inventory/sales-scan?')?window.CustomUSalesScanner?.messages[d.error]:null)||(path==='/api/products/configured-price'?window.CustomUPricingPicker?.messages[d.error]:null)||(path==='/api/products/area-price'?window.CustomUAreaPicker?.messages[d.error]:null)||messages[d.error]||'The result is not confirmed. Check saved invoices before retrying and keep unsaved changes.');}return await r.json();}catch(error){if(error.name==='AbortError')throw Error('The connection timed out and loading has stopped. Any open draft is still here. If you were saving, reopen the saved document to check whether it completed before retrying.');throw error;}finally{clearTimeout(timer);}}
 function jobLink(i){
  const a=document.createElement('a');a.textContent='Create / open job';
  a.href='/jobs/new?'+new URLSearchParams({mode:i.is_test?'test':'live',invoice:i.id});
  return a;
 }
-function controls(){
+function controls(){salesScanner?.update();
  el('invoice-job-link')?.remove();
  if(record?.status==='issued'&&can102('jobs.create')&&can102('jobs.view')&&!editingFinalised){
   const link=jobLink(record);link.id='invoice-job-link';el('payment-link').after(link);
@@ -43,7 +43,7 @@ function leave(){return !dirty||window.confirm('Discard your unsaved invoice cha
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 function termsDate(raw,days){const d=new Date(raw+'T12:00:00');if(Number.isNaN(d.valueOf()))return '';d.setDate(d.getDate()+days);return dateString(d);}
 function dateString(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-function fill(r){clearPayments();editingFinalised=false;record=r;customerDays=null;autoDue=null;el('customer-terms-hint').textContent='Saved invoices keep their agreed due date.';el('payment-link').hidden=r.status!=='issued';if(r.status==='issued')el('payment-link').href='/payments?invoice='+encodeURIComponent(r.id);else el('payment-link').removeAttribute('href');el('form').hidden=false;el('heading').textContent=r.number||'New invoice draft';el('state').textContent=(r.is_test?'Test · ':'')+(r.status==='issued'?'Finalised · revision '+r.version:r.version?'Saved draft · revision '+r.version:'Unsaved draft');el('mode').value=r.version?(r.is_test?'test':'live'):'';
+function fill(r){salesScanner?.clear();clearPayments();editingFinalised=false;record=r;customerDays=null;autoDue=null;el('customer-terms-hint').textContent='Saved invoices keep their agreed due date.';el('payment-link').hidden=r.status!=='issued';if(r.status==='issued')el('payment-link').href='/payments?invoice='+encodeURIComponent(r.id);else el('payment-link').removeAttribute('href');el('form').hidden=false;el('heading').textContent=r.number||'New invoice draft';el('state').textContent=(r.is_test?'Test · ':'')+(r.status==='issued'?'Finalised · revision '+r.version:r.version?'Saved draft · revision '+r.version:'Unsaved draft');el('mode').value=r.version?(r.is_test?'test':'live'):'';
  for(const k of keys)el('i-'+k).value=r.details[k];const q=r.quote_snapshot,d=q.data;
  if(!isDirect()){el('source-link').href='/invoices/'+encodeURIComponent(r.id)+'/source-quote/print';el('source-link').textContent='Source quote '+q.number+' · saved revision '+q.version;}else{el('source-link').removeAttribute('href');el('source-link').textContent='';}
  el('parties').textContent=q.customer_snapshot.name+(q.contact_snapshot?' · Contact: '+q.contact_snapshot.name:'')+'\nBusiness: '+q.seller_snapshot.name+' · VAT ID: '+(q.seller_snapshot.tax_id||'Missing')+'\n'+d.title;
@@ -118,8 +118,11 @@ function addDirectLine(data={},code){
  itemField(nums,'Discount % *','discount_percent','number',data.discount_percent??'0',{required:true,min:'0',max:'100',step:'0.01'});
  itemField(nums,'VAT % *','vat_rate','number',data.vat_rate??profile?.data.default_vat_rate??record.quote_snapshot.seller_snapshot.default_vat_rate??'10',{required:true,min:'0',max:'100',step:'0.01'});
  const label=document.createElement('label');label.textContent='VAT classification';const select=document.createElement('select');select.dataset.tax='';label.append(select);box.append(label);taxChoices(box,code);
- const remove=document.createElement('button');remove.type='button';remove.textContent='Remove item';remove.onclick=()=>{if(el('direct-lines').children.length===1){status('Keep at least one item.');return;}box.remove();dirtyNow();directTotals();};box.append(remove);
- box.oninput=()=>{taxChoices(box);dirtyNow();directTotals();};box.onchange=dirtyNow;el('direct-lines').append(box);directTotals();
+ const remove=document.createElement('button');remove.type='button';remove.textContent='Remove item';remove.onclick=()=>{if(el('direct-lines').children.length===1){
+  if(box.dataset.scanMode){box.remove();addDirectLine();dirtyNow();return;}
+  status('Keep at least one item.');return;
+ }box.remove();dirtyNow();directTotals();};box.append(remove);
+ box.oninput=()=>{taxChoices(box);dirtyNow();directTotals();};box.onchange=dirtyNow;if(data._scanMode)box.dataset.scanMode=data._scanMode;el('direct-lines').append(box);directTotals();
 }
 function readDirectLines(){return [...el('direct-lines').children].map(b=>Object.fromEntries(lineFields.map(k=>[k,b.querySelector('[data-field="'+k+'"]').value])));}
 function scaled(raw,places,max){if(!new RegExp('^[0-9]{1,7}(\\.[0-9]{1,'+places+'})?$').test(raw))throw Error('Enter valid item amounts.');const [a,b='']=raw.split('.'),n=BigInt(a)*10n**BigInt(places)+BigInt(b.padEnd(places,'0'));if(n>BigInt(max)*10n**BigInt(places))throw Error('Item amount is too large.');return n;}
@@ -138,11 +141,30 @@ async function chooseCustomer(id){const r=await api('/api/invoices/sources?op=cu
 }
 async function findCustomers(){const r=await api('/api/invoices/sources?op=customers&q='+encodeURIComponent(el('customer-search').value)+'&page=1');el('customer-results').replaceChildren();for(const c of r.data){const b=document.createElement('button');b.type='button';b.textContent=c.name;b.onclick=()=>run(()=>chooseCustomer(c.id));el('customer-results').append(b);}el('customer-count').textContent=r.total>50?'Showing the first 50 matches. Enter more of the customer name.':r.total+' matching customers.';}
 async function findProducts(){const r=await api('/api/products?grouped=1&q='+encodeURIComponent(el('product-search').value)+'&state=active&page=1');el('product-results').replaceChildren();for(const product of r.data){const b=document.createElement('button');b.type='button';b.textContent=product.data.name+(product.group?' · Choose options':product.data.pricing?' · Configure price':' · BSD '+product.data.unit_price);b.onclick=()=>run(async()=>{if(el('direct-lines').children.length>=100)throw Error('An invoice can contain up to 100 items.');if(product.group){const picker=product.group==='flyers'?flyerPicker:brochurePicker;if(!picker)throw Error('Refresh the page to load product options.');await picker.open();return;}const current=(await api('/api/products/'+product.id)).data;if(!current.active)throw Error('This product is no longer active.');if(current.data.pricing){if(!pricingPicker)throw Error('Reload the page to load the pricing controls.');pricingPicker.open(current);return;}if(areaPicker?.accepts(product.id)){areaPicker.open(product.id);status('Enter width, height and piece count, then calculate the vinyl price.');return;}const d=current.data,description=[d.name,d.description].filter(Boolean).join('\n');if(description.length>1000)throw Error('This product description is too long. Add a custom item with a shorter description.');const first=el('direct-lines').firstElementChild;if(el('direct-lines').children.length===1&&readDirectLines()[0].description===''&&readDirectLines()[0].unit_price==='')first.remove();addDirectLine({description,finish:d.finish,placement:d.placement,unit:d.unit,unit_price:d.unit_price,vat_rate:d.vat_rate});dirtyNow();status('Product added. Review its description, quantity and price.');});el('product-results').append(b);}el('product-count').textContent=r.total>50?'Showing the first 50 matches. Refine the product search.':r.total+' matching products.';}
+function blankStarter(rows){
+ if(rows.length!==1)return false;
+ const x=rows[0];
+ return !x.description&&!x.unit_price&&!x.finish&&!x.placement&&x.unit==='Each'&&x.quantity==='1'&&x.discount_percent==='0'
+  &&Number(x.vat_rate)===Number(profile?.data.default_vat_rate??record?.quote_snapshot?.seller_snapshot?.default_vat_rate??'10')&&!['Z','E'].includes(el('direct-lines').querySelector('[data-tax]')?.value);
+}
+salesScanner=window.CustomUSalesScanner?.mount({
+ kind:'invoice',api,can:can102,status,draft:()=>isDirect()?record:null,mode:()=>el('mode').value,busy:()=>busy,
+ lines:el('direct-lines'),pricing:()=>pricingPicker,area:()=>areaPicker,
+ append:(line,scope)=>{
+  if(blankStarter(readDirectLines()))el('direct-lines').replaceChildren();
+  addDirectLine({...line,_scanMode:scope});dirtyNow();
+ },
+ search:name=>{
+  el('product-search').value=name;
+  el('product-search-button').click();
+  status('Select the correct saved product and check its options.');
+ }
+});
 areaPicker=window.CustomUAreaPicker?.mount({root:el('area-picker'),api,run,
  editable:(ignoreBusy=false)=>itemsEditable()&&(record.status==='draft'||editingFinalised)&&can102('products.view')&&can102(editingFinalised?'invoices.amend':record.version?'invoices.edit':'invoices.create')&&(ignoreBusy||!busy),
  onAdd:line=>{
   const empty=readDirectLines();
-  if(empty.length===1&&!empty[0].description&&!empty[0].unit_price&&!empty[0].finish&&!empty[0].placement)el('direct-lines').replaceChildren();
+  if(blankStarter(empty))el('direct-lines').replaceChildren();
   if(el('direct-lines').children.length>=100)throw Error('An invoice can contain up to 100 items.');
   addDirectLine(line);dirtyNow();
   status('Vinyl item added as 1 Job. Dimensions, piece count and finish are retained. Save the draft to keep it.');
@@ -151,7 +173,7 @@ flyerPicker=window.CustomUFlyerPicker?.mount({root:el('flyer-picker'),api,run,
  editable:(ignoreBusy=false)=>itemsEditable()&&(record.status==='draft'||editingFinalised)&&can102('products.view')&&can102(editingFinalised?'invoices.amend':record.version?'invoices.edit':'invoices.create')&&(ignoreBusy||!busy),
  onAdd:line=>{
   const empty=readDirectLines();
-  if(empty.length===1&&!empty[0].description&&!empty[0].unit_price&&!empty[0].finish&&!empty[0].placement)el('direct-lines').replaceChildren();
+  if(blankStarter(empty))el('direct-lines').replaceChildren();
   if(el('direct-lines').children.length>=100)throw Error('An invoice can contain up to 100 items.');
   addDirectLine(line);dirtyNow();status('Flyer run added as quantity 1 Run. The copy count is in the description. Save the draft to keep it.');
  }});
@@ -159,7 +181,7 @@ brochurePicker=window.CustomUBrochurePicker?.mount({root:el('brochure-picker'),a
  editable:(ignoreBusy=false)=>itemsEditable()&&(record.status==='draft'||editingFinalised)&&can102('products.view')&&can102(editingFinalised?'invoices.amend':record.version?'invoices.edit':'invoices.create')&&(ignoreBusy||!busy),
  onAdd:line=>{
   const empty=readDirectLines();
-  if(empty.length===1&&!empty[0].description&&!empty[0].unit_price&&!empty[0].finish&&!empty[0].placement)el('direct-lines').replaceChildren();
+  if(blankStarter(empty))el('direct-lines').replaceChildren();
   if(el('direct-lines').children.length>=100)throw Error('An invoice can contain up to 100 items.');
   addDirectLine(line);dirtyNow();status('Brochure run added as quantity 1 Run. The copy count is in the description. Save the draft to keep it.');
  }});
@@ -172,9 +194,20 @@ el('add-line').onclick=()=>{addDirectLine();dirtyNow();};
 for(const [id,fn] of [['customer-search',findCustomers],['product-search',findProducts]])el(id).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();run(fn);}};
 
 el('i-invoice_date').onchange=()=>{if(record?.version===0&&customerDays!==null&&el('i-due_date').value===autoDue){autoDue=termsDate(el('i-invoice_date').value,customerDays);el('i-due_date').value=autoDue;}dirtyNow();};
-el('form').oninput=dirtyNow;el('mode').onchange=dirtyNow;
+el('form').oninput=dirtyNow;el('mode').onchange=()=>{
+ const tagged=el('direct-lines').querySelector('[data-scan-mode]');
+ if(tagged&&tagged.dataset.scanMode!==el('mode').value){
+  el('mode').value=tagged.dataset.scanMode;
+  const msg='Remove scanned lines before changing the document mode.';
+  status(msg);el('mode').setCustomValidity(msg);el('mode').reportValidity();el('mode').setCustomValidity('');return;
+ }
+ pricingPicker?.clearStock?.();areaPicker?.clearStock?.();dirtyNow();
+};
 el('thirty').onclick=()=>{const raw=el('i-invoice_date').value;if(!raw){status('Enter the invoice date first.');return;}const date=new Date(raw+'T12:00:00');date.setDate(date.getDate()+30);el('i-due_date').value=dateString(date);dirtyNow();};
-el('form').onsubmit=e=>{e.preventDefault();run(async()=>{if(!record)return;const d=Object.fromEntries(keys.map(k=>[k,el('i-'+k).value]));d.tax_codes=itemsEditable()?[...el('direct-lines').querySelectorAll('[data-tax]')].map(s=>s.value):[...el('items').querySelectorAll('select')].map(s=>s.value);let body;if(editingFinalised){body={op:'amend',id:record.id,version:record.version,data:{title:el('direct-title').value,lines:readDirectLines()},details:d};}else if(isDirect()){if(!selectedCustomer)throw Error('Choose a customer before saving.');const data={title:el('direct-title').value,lines:readDirectLines()};const common={id:record.id,customer_id:selectedCustomer,contact_id:el('contact').value||null,data,details:d};if(record.version)body={...common,op:'save_direct',version:record.version};else{const mode=el('mode').value;if(!['test','live'].includes(mode))throw Error('Choose test or live explicitly.');body={...common,op:'create_direct',is_test:mode==='test'};}}else if(!record.version){const mode=el('mode').value;if(!['test','live'].includes(mode))throw Error('Choose test or live explicitly.');body={op:'create',id:record.id,quote_id:record.quote_id,quote_version:record.quote_version,is_test:mode==='test',details:d};}else body={op:'save',id:record.id,version:record.version,details:d};const r=await api('/api/invoices/save',body);fill(r.data);await list();status(record.status==='issued'?'Revision saved. The number, previous versions and payment history are kept. Email a revised copy if needed.':r.existing&&isDirect()?'The saved invoice matches this request. No duplicate was created.':r.existing?'An invoice for this quote and mode already exists. Opened that saved document; your new form was not applied.':'Draft saved. Open the saved print preview to review it.');});};
+el('form').onsubmit=e=>{e.preventDefault();run(async()=>{if(!record)return;
+ if([...el('direct-lines').querySelectorAll('[data-scan-mode]')].some(row=>row.dataset.scanMode!==el('mode').value))
+  throw Error('Remove scanned lines before changing the document mode.');
+ const d=Object.fromEntries(keys.map(k=>[k,el('i-'+k).value]));d.tax_codes=itemsEditable()?[...el('direct-lines').querySelectorAll('[data-tax]')].map(s=>s.value):[...el('items').querySelectorAll('select')].map(s=>s.value);let body;if(editingFinalised){body={op:'amend',id:record.id,version:record.version,data:{title:el('direct-title').value,lines:readDirectLines()},details:d};}else if(isDirect()){if(!selectedCustomer)throw Error('Choose a customer before saving.');const data={title:el('direct-title').value,lines:readDirectLines()};const common={id:record.id,customer_id:selectedCustomer,contact_id:el('contact').value||null,data,details:d};if(record.version)body={...common,op:'save_direct',version:record.version};else{const mode=el('mode').value;if(!['test','live'].includes(mode))throw Error('Choose test or live explicitly.');body={...common,op:'create_direct',is_test:mode==='test'};}}else if(!record.version){const mode=el('mode').value;if(!['test','live'].includes(mode))throw Error('Choose test or live explicitly.');body={op:'create',id:record.id,quote_id:record.quote_id,quote_version:record.quote_version,is_test:mode==='test',details:d};}else body={op:'save',id:record.id,version:record.version,details:d};const r=await api('/api/invoices/save',body);fill(r.data);await list();status(record.status==='issued'?'Revision saved. The number, previous versions and payment history are kept. Email a revised copy if needed.':r.existing&&isDirect()?'The saved invoice matches this request. No duplicate was created.':r.existing?'An invoice for this quote and mode already exists. Opened that saved document; your new form was not applied.':'Draft saved. Open the saved print preview to review it.');});};
 el('confirmed').onchange=controls;el('issue').onclick=()=>run(async()=>{if(dirty||!record?.version||!el('confirmed').checked)return;const r=await api('/api/invoices/save',{op:'issue',id:record.id,version:record.version,confirm:true});fill(r.data);await list();status(record.is_test?'Test document finalised and locked.':'Invoice finalised and locked. Open the print preview to print or save as PDF.');});
 el('search-button').onclick=resetList;el('prev').onclick=()=>run(async()=>{page--;await list();});el('next').onclick=()=>run(async()=>{page++;await list();});
 el('logout').onclick=()=>run(async()=>{if(!leave())return;clearPrivate();await api('/api/logout',{});status('Signed out.');});
@@ -183,7 +216,7 @@ run(async()=>{const s=await api('/api/session');access102=s.me;if(!can102('invoi
 pricingPicker=window.CustomUPricingPicker?.mount({root:el('pricing-picker'),api,run,
  editable:(ignoreBusy=false)=>!!record&&itemsEditable()&&(record.status==='draft'||editingFinalised)&&can102('products.view')&&can102(editingFinalised?'invoices.amend':record.version?'invoices.edit':'invoices.create')&&(ignoreBusy||!busy),
  onAdd:(...lines)=>{
-  const current=readDirectLines(),blank=current.length===1&&!current[0].description&&!current[0].unit_price&&!current[0].finish&&!current[0].placement;
+  const current=readDirectLines(),blank=blankStarter(current);
   if((blank?0:current.length)+lines.length>100)throw Error('An invoice can contain up to 100 items including setup fees.');
   if(blank)el('direct-lines').replaceChildren();
   for(const line of lines)addDirectLine(line);

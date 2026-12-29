@@ -34,14 +34,23 @@ el('prev').onclick=()=>{page--;load();};
 el('next').onclick=()=>{page++;load();};
 
 
+const scanButton=el('open-stock-scanner');
+const scanningEnabled=()=>!!user?.crm_enabled&&can('inventory.view')&&!signOutPending&&!el('viewer').hidden&&!el('history-panel').open;
+if(scanButton){
+ scanButton.onclick=()=>{if(user?.crm_enabled&&can('inventory.view')&&!signOutPending)location.assign('/inventory?mode=live');};
+ window.CustomUBarcodeInput?.listen({allowed:scanningEnabled,onScan:code=>{
+  location.assign('/inventory?mode=live#scan='+encodeURIComponent(code));
+ }});
+}
 function clearUser(){
+ if(scanButton)scanButton.hidden=true;
  user=null;dashEpoch++;sequence++;dashController?.abort();controller?.abort();historyLoaded=false;
  for(const id of ['overview','recent','quick-links','rows','detail','identity','dashboard-status','status'])el(id).replaceChildren();
  el('history-panel').hidden=true;el('history-panel').open=false;el('search').value='';el('kind').value='';el('positive').checked=false;
  el('viewer').hidden=true;el('login').hidden=false;el('login-status').textContent='Sign in to continue.';window.CustomUShell?.clear();
 }
 function showUser(result){
- user=result;el('login').hidden=true;el('viewer').hidden=false;el('identity').textContent=result.me.email;
+ user=result;if(scanButton)scanButton.hidden=!user?.crm_enabled||!can('inventory.view');el('login').hidden=true;el('viewer').hidden=false;el('identity').textContent=result.me.email;
  el('history-panel').hidden=result.me.role!=='admin'||!result.archive_configured;
  el('status').textContent=result.archive_configured?'':'No history archive has been imported yet.';
  window.CustomUShell?.setSession(result);overview();openHistory();

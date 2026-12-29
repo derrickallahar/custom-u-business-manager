@@ -47,7 +47,8 @@ class LiveInventory(unittest.TestCase):
             self.assertEqual(response.status_code,200)
             self.assertRegex(response.data,rb'/workspace-assets/workspace-shell[.]js[?]v=[0-9]+')
             self.assertIn(b'/stock-catalogue.js?v=188', response.data)
-            self.assertIn(b'/inventory.js?v=stock-188', response.data)
+            self.assertIn(b'/inventory.js?v=stock-189', response.data)
+            self.assertIn(b'/barcode-input.js?v=189',response.data)
             self.assertIn(b'Scan barcode or search',response.data)
         self.assertIn(b"['Inventory','/inventory'",self.get('/workspace-assets/workspace-shell.js').data)
         self.assertEqual(self.get('/api/inventory?q='+ITEM['barcode']).status_code,200)
@@ -56,6 +57,7 @@ class LiveInventory(unittest.TestCase):
 
     def test_stocktake_routes(self):
         self.assertEqual(self.get('/stock-catalogue.js?v=188').status_code,200)
+        self.assertEqual(self.get('/barcode-input.js?v=189').status_code,200)
         self.assertEqual(self.get('/api/inventory?mode=live&stocktake=1').json['uncounted'],0)
         self.assertEqual(self.get('/api/inventory/catalogue?mode=live').status_code,200)
         path='/api/inventory/stocktake'

@@ -5,6 +5,8 @@
  const itemId=/^\/inventory\/([a-f0-9-]{36})$/.exec(location.pathname)?.[1],detailPage=newPage||!!itemId;
  const key='customu-inventory-pending-122',fields=['name','variant','kind','unit','location','reorder_level','notes'];
  const selected=new Set();
+ const dashboardScan=detailPage?null:new URLSearchParams(location.hash.slice(1)).get('scan');
+ if(dashboardScan!==null)history.replaceState(history.state,'',location.pathname+location.search);
  const errors={
   ALREADY_COUNTED:'This item already has an opening count. Refresh the item to check it.',
   CODE_IN_USE:'This barcode is already linked to another item. Scan it on the inventory page to check.',
@@ -30,7 +32,7 @@
  }
  function forget(){try{sessionStorage.removeItem(key);}catch{}}
  function clearPending(){pending=null;forget();$('pending').hidden=true;}
- function clear(){selected.clear();window.StockCatalogue?.reset(true);$('code-list').replaceChildren();$('supplier-code').value=$('opening-count').value=$('opening-location').value='';me=null;record=null;dirty=false;clearPending();clearInterval(timer);$('workspace').hidden=true;for(const id of ['rows','history','identity','item-name','item-variant','item-location','stock','item-barcode','pending-text'])$(id).replaceChildren();for(const id of [...fields,'opening-quantity','reference','reason'])$(id).value='';window.CustomUShell?.clear();}
+ function clear(){clearScan();selected.clear();window.StockCatalogue?.reset(true);$('code-list').replaceChildren();$('supplier-code').value=$('opening-count').value=$('opening-location').value='';me=null;record=null;dirty=false;clearPending();clearInterval(timer);$('workspace').hidden=true;for(const id of ['rows','history','identity','item-name','item-variant','item-location','stock','item-barcode','pending-text'])$(id).replaceChildren();for(const id of [...fields,'opening-quantity','reference','reason'])$(id).value='';window.CustomUShell?.clear();}
  async function api(path,body){
   let r,data;try{r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});}catch{throw Error('Connection interrupted. The save is not confirmed. Use the saved-request button to check and retry safely.');}
   try{data=await r.json();}catch{throw Error('The response could not be read. The save is not confirmed. Use the saved-request button to check and retry safely.');}
@@ -92,14 +94,91 @@
   const old=$('movement-kind').value;$('movement-kind').replaceChildren();
   for(const [value,label,allowed] of [['receive','Receive / return stock',can('receive')],['issue','Issue / remove stock',can('issue')],['count','Correct to counted quantity',me?.role==='admin']])if(allowed){const o=node('option',label);o.value=value;$('movement-kind').append(o);}
   if([...$('movement-kind').options].some(o=>o.value===old))$('movement-kind').value=old;
-  const wanted=params.get('action');if(!record&&['receive','issue'].includes(wanted)&&[...$('movement-kind').options].some(o=>o.value===wanted))$('movement-kind').value=wanted;
   $('movement-form').hidden=!record?.active||record.uncounted||!$('movement-kind').options.length;movementHelp();
  }
  function movementHelp(){const counted=$('movement-kind').value==='count';$('movement-help').textContent=counted?'Enter the actual total counted on the shelf. The difference is saved as an administrator correction with your reason.':'Enter how much to add or remove, using this item’s stock unit. Job and purchase references are recorded in the history.';}
- let listGeneration=0,scanTimer;
+ let listGeneration=0,scanTimer,shownPage=1,shownSearch='';
+ const popup=$('scan-popup');
+ function clearScan(){
+  if(popup.open)popup.close();
+  for(const id of ['scan-title','scan-variant','scan-balance','scan-location','scan-barcode','scan-note','scan-actions'])$(id).replaceChildren();
+ }
+ function openAction(item,action){
+  if(popup.open)popup.close();
+  location.assign('/inventory/'+item.id+'?'+new URLSearchParams({mode:mode(),action}));
+ }
+ function scanPopup(item,code){
+  // Keep the existing list and selection intact when a scan is cancelled.
+  page=shownPage;
+  $('search').value=shownSearch;
+  const actions=$('scan-actions');
+  const offer=(action,label)=>{
+   const b=node('button',label);
+   b.type='button';b.dataset.scanAction=action;
+   if(!actions.children.length)b.className='primary';
+   b.onclick=()=>{if(me&&!pending&&!busy&&popup.open)openAction(item,action);};
+   actions.append(b);
+  };
+  clearScan();
+  $('scan-scope').textContent=mode().toUpperCase()+' · '+(item?(item.active?'ITEM FOUND':'ARCHIVED ITEM'):'BARCODE LOOKUP');
+  $('scan-title').textContent=item?.data.name||'Barcode not found';
+  $('scan-variant').textContent=item?.data.variant||'';
+  $('scan-barcode').textContent=item&&item.barcode.toLowerCase()!==code.toLowerCase()?
+   code+' · '+item.barcode:code;
+  if(item){
+   $('scan-location').textContent=item.data.location||'';
+   $('scan-balance').textContent=item.uncounted?'Awaiting first count':quantityText(item.quantity)+' '+item.data.unit+' on hand';
+   $('scan-note').textContent=item.active?'Choose an action. Scanning alone leaves stock unchanged.':
+    me.role==='admin'?'Open the item to restore it.':'Ask an administrator to restore this item.';
+   offer('view',item.active?'View item':'View archived item');
+   if(item.active){
+    if(item.uncounted){
+     if(canCreate())offer('opening','First stock count');
+    }else{
+     if(can('receive'))offer('receive','Receive stock');
+     if(can('issue')&&Number(item.quantity)>0)offer('issue','Issue stock');
+     if(me.role==='admin')offer('count','Correct count');
+    }
+    if(me.role==='admin')offer('edit','Edit item details');
+    offer('labels','Barcode labels');
+   }
+  }else{
+   const wrong=generatedCode.test(code)&&(/^CU-T-/i.test(code)!==(mode()==='test'));
+   $('scan-balance').textContent=wrong?'This label belongs to '+(mode()==='test'?'LIVE':'TEST')+' stock.':'No item is linked to this code.';
+   $('scan-note').textContent=wrong?'Change Records, then scan again.':
+    generatedCode.test(code)?'Check the printed code and try again.':
+    canCreate()?'Find the saved item by name. Under Supplier barcodes, scan this code and select Link barcode.':'Ask a stock manager to link this code to a saved item.';
+  }
+  $('scan-cancel').textContent=item?'Cancel':'Back to search';
+  popup.showModal();
+  $('scan-title').focus();
+ }
+ $('scan-cancel').onclick=()=>popup.close();
+ popup.onclose=()=>{
+  if(popup.open)return;
+  clearScan();
+  if(listReady()){selectionControls();$('search').focus();$('search').select();}
+ };
+ // Landing on a form is only a shortcut. Its normal permission, quantity,
+ // confirmation and version checks still apply on save.
+ function focusAction(){
+  if(!record||!me||pending||busy||!record.active)return;
+  const action=params.get('action');
+  if(action==='edit'&&me.role==='admin'){edit();return;}
+  if(action==='labels'){$('labels').focus();return;}
+  if(action==='opening'&&!$('first-count').hidden){$('opening-count').focus();return;}
+  if(!['receive','issue','count'].includes(action))return;
+  const kind=$('movement-kind');
+  if($('movement-form').hidden||![...kind.options].some(o=>o.value===action)){
+   status('Check the item and its current stock before choosing an action.',true);return;
+  }
+  kind.value=action;movementHelp();
+  if(action==='count')$('quantity').value='';
+  $('quantity').focus();$('quantity').select();
+ }
  const labelLimit=100;
  const generatedCode=/^CU-[ST]-\d{8,}$/i;
- const listReady=()=>!detailPage&&!!me&&!busy&&!pending&&!$('workspace').hidden;
+ const listReady=()=>!detailPage&&!!me&&!busy&&!pending&&!popup.open&&!$('workspace').hidden;
  function selectionControls(){
   if(detailPage)return;
   const locked=!listReady(),full=selected.size>=labelLimit;
@@ -134,21 +213,37 @@
   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
   status('Label sheet ready. Print at actual size on letter paper.');
  }
- async function list(navigate=false,background=false){
+ async function list(navigate=false,background=false,scanner=false){
   const generation=++listGeneration,scope=mode(),search=$('search'),q=search.value.trim(),state=$('state').value,pg=page;
   const current=()=>generation===listGeneration&&!!me&&scope===mode()&&state===$('state').value&&pg===page&&q===search.value.trim()
    &&(!background||(listReady()&&document.activeElement!==search&&!window.StockCatalogue?.isOpen()&&!$('rows').contains(document.activeElement)));
-  let r;
-  try{r=await api('/api/inventory?'+new URLSearchParams({stocktake:'1',mode:scope,q,state,page:pg}));}
-  catch(error){if(current()||!me)throw error;return;}
-  if(!current())return;
-  if(!Array.isArray(r.data)||!Number.isInteger(r.total)||!Number.isInteger(r.uncounted)||r.data.some(i=>i.is_test!==(scope==='test')))throw Error('The stock list could not be verified.');
-  if(navigate&&q){
+  async function fetchRows(filter){
+   let result;
+   try{result=await api('/api/inventory?'+new URLSearchParams({stocktake:'1',mode:scope,q,state:filter,page:pg}));}
+   catch(error){if(current()||!me)throw error;return;}
+   if(!current())return;
+   if(!Array.isArray(result.data)||!Number.isInteger(result.total)||!Number.isInteger(result.uncounted)||
+     result.data.some(i=>i.is_test!==(scope==='test')))throw Error('The stock list could not be verified.');
+   return result;
+  }
+  // The server places exact barcodes first. Check the full mode so a stock
+  // filter or an archived record cannot hide an exact match.
+  const lookup=navigate&&/^[!-~]{1,120}$/.test(q);
+  let r=await fetchRows(lookup?'all':state);
+  if(!r)return;
+  if(lookup){
    const code=q.toLowerCase(),exact=r.data.find(i=>[i.barcode,...(i.aliases||[])].some(c=>c.toLowerCase()===code));
    if(exact){
-    location.assign('/inventory/'+exact.id+'?'+new URLSearchParams({mode:scope,action:$('scan-action').value}));return;
+    const action=$('scan-action').value;
+    if(action==='view'||(exact.active&&!exact.uncounted&&['receive','issue'].includes(action)&&can(action)&&
+        (action!=='issue'||Number(exact.quantity)>0)))openAction(exact,action);
+    else scanPopup(exact,q);
+    return;
    }
+   if(generatedCode.test(q)||(!r.total&&(scanner||/^[0-9]{6,}$/.test(q)))){scanPopup(null,q);return;}
+   if(state!=='all'&&r.total){r=await fetchRows(state);if(!r)return;}
   }
+  shownSearch=q;shownPage=pg;
   total=r.total;
   const body=document.createDocumentFragment();
   for(const item of r.data){
@@ -177,9 +272,7 @@
   $('mode-note').textContent=scope==='test'?'TEST stock — practice entries only. These quantities are separate from your actual stock.':'LIVE stock — actual inventory. Record only items physically received, used, returned or removed.';
   sync('sync',r.checked_at);selectionControls();
   if(background)return;
-  const wrongMode=generatedCode.test(q)&&(/^CU-T-/i.test(q)!==(scope==='test'));
-  if(navigate&&wrongMode)status('This label belongs to '+(scope==='test'?'LIVE':'TEST')+' stock. Change Records and scan again.',true);
-  else if(navigate&&q&&!r.data.length)status('No match in '+scope.toUpperCase()+'. Check the Show filter or open the item by name to link its supplier barcode.',true);
+  if(navigate&&q&&!r.data.length)status('No match in '+scope.toUpperCase()+'. Check the Show filter or open the item by name to link its supplier barcode.',true);
   else status('Inventory ready.');
   // run() re-enables the scanner after the foreground request finishes.
   setTimeout(()=>{
@@ -191,32 +284,41 @@
  function bindList(){
   if(detailPage)return;
   const search=$('search');
-  const refreshList=(next,navigate=false)=>{
+  const refreshList=(next,navigate=false,scanner=false)=>{
    clearTimeout(scanTimer);
    if(!listReady())return;
-   page=next;run(()=>list(navigate));
+   page=next;run(()=>list(navigate,false,scanner));
   };
   $('filters').onsubmit=e=>{e.preventDefault();refreshList(1,true);};
-  // Only the dedicated scan field handles keyboard-wedge input. Enter and
-  // Find submit immediately. Internal labels can also omit the suffix.
+  window.CustomUBarcodeInput?.listen({
+   allowed:()=>listReady()&&!window.StockCatalogue?.isOpen(),
+   onScan:code=>{
+    if(!listReady()||window.StockCatalogue?.isOpen()||!/^[!-~]{1,120}$/.test(code))return;
+    search.value=code;refreshList(1,true,true);
+   }
+  });
+  // In the dedicated search field, Enter and Find submit immediately.
+  // Also support fast scanners configured for Tab or no suffix.
   let previousKey=0,burst=0;
   search.onkeydown=e=>{
    if(!listReady()||e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
    const now=performance.now();
-   if(e.key==='Tab'&&!e.shiftKey&&burst>=4&&now-previousKey<80){
-    e.preventDefault();refreshList(1,true);
+   if((e.key==='Tab'||e.key==='Enter')&&!e.shiftKey&&burst>=4&&now-previousKey<80){
+    e.preventDefault();refreshList(1,true,true);
    }
    if(e.key.length===1){burst=now-previousKey<80?burst+1:1;previousKey=now;}
   };
   search.onblur=()=>{clearTimeout(scanTimer);burst=0;};
   search.oninput=e=>{
    clearTimeout(scanTimer);
-   if(!listReady()||e.isComposing||!generatedCode.test(search.value.trim()))return;
-   scanTimer=setTimeout(()=>{if(document.activeElement===search)refreshList(1,true);},220);
+   const q=search.value.trim();
+   const supplier=burst===q.length&&window.CustomUBarcodeInput?.isPackage?.(q);
+   if(!listReady()||e.isComposing||(!generatedCode.test(q)&&!supplier))return;
+   scanTimer=setTimeout(()=>{if(document.activeElement===search)refreshList(1,true,true);},220);
   };
   $('mode').onchange=()=>{
    if(!listReady())return;
-   ++listGeneration;selected.clear();total=0;search.value='';
+   ++listGeneration;selected.clear();total=0;search.value=shownSearch='';shownPage=1;
    for(const id of ['rows','count','progress','mode-note','sync'])$(id).replaceChildren();
    if(!$('stock-catalogue').hidden)window.StockCatalogue?.reset();
    history.replaceState(null,'','/inventory?mode='+mode());
@@ -247,13 +349,13 @@
  async function loadDetail(){
   const r=await api('/api/inventory/'+itemId+'?stocktake=1&mode='+mode()+'&page='+historyPage);
   if(!r.data||r.data.id!==itemId||r.data.is_test!==(mode()==='test')||!Array.isArray(r.history))throw Error('The saved stock record could not be verified.');
-  const first=!record;record=r.data;historyTotal=r.total;
+  record=r.data;historyTotal=r.total;
   $('summary').hidden=false;$('history-card').hidden=false;$('item-name').textContent=record.data.name;$('item-variant').textContent=record.data.variant;
   $('item-location').textContent='Location: '+(record.data.location||'Not set');$('stock').textContent=record.uncounted?'Uncounted':quantityText(record.quantity)+' '+record.data.unit;
   $('stock-note').textContent=!record.active?'Archived':record.uncounted?'Awaiting the first count in '+record.data.unit:Number(record.quantity)<=Number(record.data.reorder_level)?'At or below low-stock level '+quantityText(record.data.reorder_level):'Low-stock level '+quantityText(record.data.reorder_level);
   $('item-mode').textContent=record.is_test?'TEST stock — practice only':'LIVE stock — actual inventory';$('item-barcode').textContent='Barcode: '+record.barcode;
   $('back').href='/inventory?mode='+mode();$('labels').href='/api/inventory/'+record.id+'/labels.pdf?stocktake=1&mode='+mode();$('label-sheet').href='/api/inventory/'+record.id+'/labels.pdf?layout=sheet&copies=20&stocktake=1&mode='+mode();showDetails();
-  movementOptions();if(first&&['receive','issue'].includes(params.get('action'))&&[...$('movement-kind').options].some(o=>o.value===params.get('action')))$('movement-kind').value=params.get('action');movementHelp();
+  movementOptions();
   $('history').replaceChildren();
   for(const m of r.history){const tr=node('tr'),who=node('td',new Date(m.happened_at).toLocaleString());who.append(node('div',m.actor_label));tr.append(who,node('td',{receive:'Received',issue:'Issued',count:'Count correction'}[m.kind]),node('td',quantityText(m.delta)+' '+record.data.unit),node('td',quantityText(m.after_quantity)));const note=node('td',(m.reference?m.reference+'\n':'')+m.reason);note.className='history-note';tr.append(note);$('history').append(tr);}
   if(!r.history.length){const tr=node('tr'),td=node('td','No stock movements yet.');td.colSpan=5;tr.append(td);$('history').append(tr);}
@@ -378,7 +480,7 @@
  window.addEventListener('beforeunload',e=>{if(dirty||pending){e.preventDefault();e.returnValue='';}});
  run(async()=>{
   const s=await api('/api/session');me=s.me;if(!can('view')){clear();throw Error('Ask your administrator to enable inventory access.');}
-  for(const o of [...$('scan-action').options])if(o.value!=='view'&&!can(o.value))o.remove();$('identity').textContent=me.email;$('workspace').hidden=false;$('mode').value=(params.get('mode')==='live'||!newPage&&!params.has('mode')&&location.hostname==='manager.custom-u.com')?'live':'test';$('list-card').hidden=detailPage;$('detail').hidden=!detailPage;
+  for(const o of [...$('scan-action').options])if(!['ask','view'].includes(o.value)&&!can(o.value))o.remove();$('identity').textContent=me.email;$('workspace').hidden=false;$('mode').value=(params.get('mode')==='live'||!newPage&&!params.has('mode')&&location.hostname==='manager.custom-u.com')?'live':'test';$('list-card').hidden=detailPage;$('detail').hidden=!detailPage;
   try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&saved.owner===(me.user_id||me.email)&&['/api/inventory/save','/api/inventory/move','/api/inventory/stocktake'].includes(saved.path)&&saved.body&&typeof saved.body.id==='string')pending=saved;else forget();}catch{forget();}
   if(itemId)await loadDetail();else if(newPage){$('back').href='/inventory?mode='+mode();
    if(!canCreate())throw Error('Adding items requires all three inventory permissions. Ask your administrator to check access.');
@@ -386,13 +488,17 @@
    if(canCreate()&&(me.role==='admin'||me.permissions?.['products.view'])&&!pending)
     window.StockCatalogue?.init({api,mode,openItem:id=>location.assign('/inventory/'+id+'?mode='+mode()),report:status});
    await list();
+   if(!pending&&dashboardScan!==null&&/^[!-~]{1,120}$/.test(dashboardScan)){
+    $('search').value=dashboardScan;
+    await list(true,false,true);
+   }
   }
   pendingUI();status(pending?'A previous stock request needs confirmation. Use the retained request above.':newPage?'Enter the item and opening count. No scanner is needed.':'Inventory ready.');
   timer=setInterval(()=>{
-   if(document.hidden||busy||dirty||pending||!me||newPage||!$('item-form').hidden||window.StockCatalogue?.isOpen()||
+   if(document.hidden||popup.open||busy||dirty||pending||!me||newPage||!$('item-form').hidden||window.StockCatalogue?.isOpen()||
       document.activeElement?.matches('input,textarea,select')||$('supplier-code').value)return;
    if(itemId)run(loadDetail);
    else list(false,true).catch(e=>{if(!busy)status(e.message,true);});
   },5000);
- });
+ }).then(focusAction);
 })();

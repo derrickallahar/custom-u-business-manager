@@ -10,7 +10,7 @@
  }
  function mount({root,api,run,editable,onAdd}){
   if(!root)return null;
-  let product=null,result=null,revision=0,focusPending=false,fabric=null;
+  let product=null,result=null,revision=0,focusPending=false,fabric=null,scan=null;
   const fields={};
   const title=document.createElement('h3'),help=document.createElement('p'),inputs=document.createElement('div'),message=document.createElement('p');
   inputs.className='grid';message.setAttribute('role','status');
@@ -70,8 +70,48 @@
    });
   }
   function clear(){
-   fabric=null;delete root.dataset.shirt;fabrics.hidden=true;fabrics.replaceChildren();
+   scan=null;fabric=null;delete root.dataset.shirt;fabrics.hidden=true;fabrics.replaceChildren();
    revision++;focusPending=false;product=null;result=null;root.hidden=true;title.textContent='';help.textContent='';message.textContent='';fields.option.replaceChildren();fields.setup_fee.replaceChildren();for(const k of Object.keys(fields))if(k.startsWith('axis')){fields[k].closest('label').remove();delete fields[k];}for(const k of ['width','height','pieces',...uvKeys])fields[k].value='';delete root.dataset.uv;update();
+  }
+  // Match physical choices only. Some imported catalogue axes have generic
+  // names. A single exact physical value is safe, a quantity tier is not.
+  function scannedValue(axis){
+   if(!scan?.variant)return '';
+   const tokens=scan.variant.toLowerCase().split(/\s+-\s+|[·,|]/).map(v=>v.trim());
+   const physical=/^(size|type|material|fabric|capacity|stock|colou?r|style|application|attribute [0-9]+)$/i.test(axis.label);
+   // An older import uses "Print" for container capacities.
+   const capacity=/^print$/i.test(axis.label)&&axis.values.every(v=>/^\d+(?:[.]\d+)?\s*(?:fl\s*)?(?:oz[.]?|ml|l)$/i.test(v));
+   if(!physical&&!capacity)return '';
+   const matches=axis.values.filter(value=>tokens.includes(value.trim().toLowerCase()));
+   if(matches.length===1)return matches[0];
+   if(fabric&&axis===product.data.pricing.axes[0]){
+    const valid=[...fields.axis0.options].map(o=>o.value).filter(v=>v&&fitsScannedSize(v,tokens));
+    if(valid.length===1)return valid[0];
+   }
+   return '';
+  }
+  function fitsScannedSize(band,tokens){
+   const sizes=['xs','s','m','l','xl','2xl','3xl','4xl','5xl','6xl'];
+   const picks=tokens.filter(t=>sizes.includes(t));
+   if(picks.length!==1)return false;
+   const [first,last=first]=band.toLowerCase().split('-');
+   return sizes.includes(first)&&sizes.indexOf(first)<=sizes.indexOf(picks[0])&&sizes.indexOf(picks[0])<=sizes.indexOf(last);
+  }
+  function checkScan(){
+   const p=product.data.pricing;
+   if(!scan||p.mode!=='matrix')return;
+   for(const [i,axis] of p.axes.entries()){
+    if(i===p.quantity_axis)continue;
+    const expected=scannedValue(axis);
+    const actual=fabric!==null&&i===2?fabric:fields['axis'+i].value;
+    if(!actual)throw Error('Choose an available '+axis.label+' before calculating.');
+    if(fabric&&i===0&&!expected&&scan.variant){
+     const tokens=scan.variant.toLowerCase().split(/\s+-\s+|[·,|]/).map(v=>v.trim());
+     if(axis.values.some(b=>fitsScannedSize(b,tokens))&&!fitsScannedSize(actual,tokens))
+      throw Error('Choose the size range that includes the scanned size.');
+    }
+    if(expected&&actual!==expected)throw Error('The scanned item requires '+axis.label+' '+expected+'. Review the options or close pricing to choose a different item.');
+   }
   }
   function shirtChoices(p){
    const priced=p.options.filter(o=>Number(o.price)>0);
@@ -95,30 +135,43 @@
     button.type='button';button.textContent=value;button.setAttribute('aria-pressed','false');
     const sizes=p.axes[0].values.filter(v=>priced.some(o=>o.values[2]===value&&o.values[0]===v));
     button.dataset.unpriced=String(!sizes.length);
-    button.onclick=()=>{
-     if(!editable()||!sizes.length||fabric===value)return;
+    const choose=()=>{
+     if(!sizes.length||fabric===value)return;
      fabric=value;
      for(const b of fabrics.querySelectorAll('button')){
       b.setAttribute('aria-pressed',String(b===button));b.classList.toggle('primary',b===button);
      }
      choices(size,'Choose size',sizes);areas();invalidate();
     };
+    button.onclick=()=>{if(editable())choose();};
     fabrics.append(button);
+    if(scannedValue(p.axes[2])===value)choose();
    }
-   choices(size,'Choose size',[]);areas();
+   if(!fabric)choices(size,'Choose size',[]);
+   const selected=scannedValue(p.axes[0]);
+   if(fabric&&selected&&[...size.options].some(o=>o.value===selected))size.value=selected;
+   areas();
    inputs.append(fields.pieces.closest('label'));
   }
   function matrixChoices(changed=-1){
    const p=product?.data.pricing;if(p?.mode!=='matrix')return;
    let choices=p.options.filter(o=>Number(o.price)>0);
    p.axes.forEach((axis,i)=>{if(i===p.quantity_axis)return;const input=fields['axis'+i],old=input.value;
-    if(i>changed){const values=axis.values.filter(v=>choices.some(o=>o.values[i]===v));if(values.every(v=>/^\d+$/.test(v)))values.sort((a,b)=>Number(a)-Number(b));input.replaceChildren(...values.map(v=>new Option(v,v)));if(values.includes(old))input.value=old;}
-    choices=choices.filter(o=>o.values[i]===input.value);
+    if(i>changed){
+     const values=axis.values.filter(v=>choices.some(o=>o.values[i]===v));
+     if(values.every(v=>/^\d+$/.test(v)))values.sort((a,b)=>Number(a)-Number(b));
+     const matched=scannedValue(axis);
+     input.replaceChildren(...values.map(v=>new Option(v,v)));
+     if(scan&&values.length>1){input.prepend(new Option('Choose '+axis.label,''));input.value='';}
+     if(matched&&values.includes(matched))input.value=matched;
+     else if(values.includes(old))input.value=old;
+    }
+    if(input.value||!scan)choices=choices.filter(o=>o.values[i]===input.value);
    });
   }
-  function open(p){
+  function open(p,scanned=null){
    clear();if(!p?.active||!p.data?.pricing||!editable(true))throw Error('This product is not ready for pricing.');
-   product=p;root.hidden=false;title.textContent=p.data.name;
+   scan=scanned;product=p;root.hidden=false;title.textContent=p.data.name;
    const mode=p.data.pricing.mode;
    help.textContent='Prices are before VAT. The complete calculated order is added as 1 Job; dimensions or copy counts are retained in the description. Edit those inputs here, then calculate.';
    const ink=inkMode();
@@ -143,7 +196,8 @@
     help.textContent='Choose a fabric to see available sizes and print areas.';
    }else if(mode==='matrix'){
     p.data.pricing.axes.forEach((axis,i)=>{if(i===p.data.pricing.quantity_axis)return;const input=field('axis'+i,axis.label,[]);input.closest('label').hidden=axis.values.length===1;const change=input.onchange;input.oninput=input.onchange=()=>{matrixChoices(i);change();};});
-    matrixChoices();help.textContent=p.data.pricing.basis==='quantity'?'Enter the actual order quantity. The rate changes at each minimum quantity threshold; VAT is added separately.':'Choose the product options and quantity. Prices are before VAT.';
+    matrixChoices();
+    help.textContent=p.data.pricing.basis==='quantity'?'Enter the actual order quantity. The rate changes at each minimum quantity threshold; VAT is added separately.':'Choose the product options and quantity. Prices are before VAT.';
    }
    if(mode==='grid')for(const o of p.data.pricing.options.filter(o=>Number(o.price)>0))fields.option.append(new Option(o.label+' · '+o.copies+' copies · BSD '+o.price+' per run',o.label));
    fields.pieces.closest('label').firstChild.textContent=ink?'Quantity':mode==='grid'||p.data.pricing.basis==='run'?'Number of runs':mode==='area'?'Number of pieces':'Quantity ('+p.data.unit+')';
@@ -151,6 +205,7 @@
     const retail=Math.max(Number(p.data.unit_price),Number(p.uv_pricing.retail_minimum)).toFixed(2);
     message.textContent='Minimum per print before VAT · 1–9 items BSD '+retail+' · 10+ items BSD '+p.data.unit_price;
    }else message.textContent=fabric!==null?'Prices are before VAT.':'Enter the order details and calculate the price.';
+   if(scan?.variant)title.textContent+=' · '+scan.variant;
    focusPending=true;update();root.scrollIntoView?.({block:'nearest'});
   }
   function body(){
@@ -181,6 +236,7 @@
     r.net_cents===printing+fee*100&&r.vat_cents===tax(printing)+tax(fee*100);
   }
   async function price(){
+   checkScan();
    const start=revision,p=product,b=body(),current=(await api('/api/products/'+p.id)).data;
    if(start!==revision||product!==p)return null;
    if(current.version!==p.version||!current.active||current.uv_pricing?.source_version!==p.uv_pricing?.source_version){result=null;message.textContent='Product pricing changed. Search for this product again to review its current settings.';throw Error(message.textContent);}
@@ -223,7 +279,9 @@
      if(JSON.stringify(r)!==JSON.stringify(previous)){
       show(r);message.textContent+=' Price changed. Review it and click Add again.';return;
      }
-     if(inkMode())onAdd(...r.lines);else onAdd(r.line);
+     const items=inkMode()?[...r.lines]:[r.line];
+     if(scan)items[0]=scan.transform(items[0]);
+     onAdd(...items);
      clear();
     }catch(error){
      if(start===revision&&product){message.textContent=error.message;update();}
@@ -239,7 +297,7 @@
    }
   });
   close.onclick=clear;
-  return {open,clear,update};
+  return {open,clear,update,clearStock:()=>{if(scan)clear();}};
  }
  window.CustomUPricingPicker={mount,shirtMatrix,messages:{
    PRICING_CHANGED:'The saved price changed. Search for the product again and review its new price.',

@@ -7,6 +7,9 @@ import re
 UUID = re.compile(r'^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
 
 def install(app, provider, session, enabled, root, failure):
+    from inventory_sales import install as install_sales_lookup
+    install_sales_lookup(app, provider, session, enabled, failure)
+
     def permitted(me, payload):
         if not can(me, 'inventory.view'):
             return False
@@ -59,6 +62,14 @@ def install(app, provider, session, enabled, root, failure):
         after=provider.access(rec['token'])
         if after.get('user_id')!=me['user_id'] or not allowed(after):raise failure('ACCESS_DENIED',403)
         return result
+
+    @app.get('/barcode-input.js')
+    def barcode_input_script():
+        return app.response_class((root/'static/barcode-input.js').read_bytes(),mimetype='text/javascript')
+
+    @app.get('/sales-scanner.js')
+    def sales_scanner_script():
+        return app.response_class((root/'static/sales-scanner.js').read_bytes(),mimetype='text/javascript')
 
     @app.get('/stock-catalogue.js')
     def stock_catalogue_script():
