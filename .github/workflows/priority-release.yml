@@ -49,3 +49,27 @@ jobs:
           assert check('/api/hr/reports') == 'private'
           print('Queue and reports both require sign-in')
           PY
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the complete app with synthetic sessions, evidence and report PDF
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qa"
+          . "$RUNNER_TEMP/qa/bin/activate"
+          python -m pip install -q -r production_history/requirements.txt
+          python tests/test_priority_api_186.py
+          python tests/test_queue_kpis_186.py
+          python tests/test_staff_reporting_184.py
+      - name: Exercise the production board, priority controls and quarterly report screens offline
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          node tests/test_production_requests_186.mjs
+          node tests/priority_ui/browser.mjs
+          node tests/test_staff_reports_ui.mjs
