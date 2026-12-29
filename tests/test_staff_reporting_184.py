@@ -8,7 +8,7 @@ from uuid import uuid4
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root/'production_history'))
 from production_app import create_app
-from staff_reporting import describe, local, score, report_pdf
+from staff_reporting import describe, local, score, report_pdf, MONTHLY_ACTIVITY_TEXT
 
 defs=json.loads(next((root/'supabase/migrations').glob('*reporting_actions_184.sql')).read_text().split('$json$')[1])
 person,ident=str(uuid4()),str(uuid4())
@@ -48,6 +48,51 @@ def test_score():
     quarters=score([cross],defs,today)
     assert quarters[0]['total']==90 and quarters[1]['report_points']==5
 
+def test_overlapping_periods():
+    later=local('2027-04-12T11:00:00-04:00')
+    monthly=dict(fixture(4,passed=8),cadence='monthly',starts='2027-01-01',ends='2027-01-31',
+                 first_submitted_at='2027-01-29T17:00:00-05:00',due_at='2027-01-29T17:00:00-05:00',
+                 half_until='2027-02-01T17:00:00-05:00')
+    weekly=dict(fixture(1,late=30,passed=1),cadence='weekly')
+    other=dict(weekly,employee_id=str(uuid4()))
+    # Use each activity once but count both deadlines, even if the weekly
+    # report for that employee happens to be listed before the monthly one.
+    q,unrelated=score([weekly,monthly,other],defs,later)
+    assert q['role_score']==80 and q['measures'][0]['eligible']==10
+    assert q['due']==2 and q['on_time']==1 and q['late']==1 and q['report_points']==3.75
+    assert q['total']==79.75 and q['reviewed']==q['expected']==2 and not q['provisional']
+    assert unrelated['role_score']==10 and unrelated['due']==1
+    q=score([monthly,weekly,fixture(6,passed=10)],defs,later)[0]
+    assert q['role_score']==90 and q['measures'][0]['eligible']==20 and q['due']==3
+    q=score([monthly,dict(weekly,state='draft',first_submitted_at=None)],defs,later)[0]
+    assert q['role_score']==80 and q['missed']==1 and q['report_points']==2.5 and q['provisional']
+    q=score([dict(monthly,state='submitted'),weekly],defs,later)[0]
+    assert q['role_score'] is None and q['pending_review']==1 and q['provisional']
+    q=score([dict(monthly,waived=True),weekly],defs,later)[0]
+    assert q['role_score']==10 and q['due']==1 and q['expected']==1 and not q['provisional']
+    # A week spanning New Year must not repeat either month's cases in Q1.
+    december=dict(monthly,starts='2026-12-01',ends='2026-12-31',
+                  first_submitted_at='2026-12-31T17:00:00-05:00',due_at='2026-12-31T17:00:00-05:00',
+                  half_until='2027-01-04T17:00:00-05:00')
+    crossing=fixture(0,passed=0)
+    q4,q1=score([december,crossing],defs,later)
+    assert q4['role_score']==80 and q1['role_score'] is None and q1['report_points']==5
+    assert score([crossing,monthly],defs,later)[0]['role_score']==80
+    q4,q1=score([december,crossing,monthly],defs,later)
+    assert q4['due']==1 and q1['due']==2 and q1['measures'][0]['eligible']==10
+
+def test_activity_text():
+    sql=next((root/'supabase/migrations').glob('*report_metrics_184.sql')).read_text()
+    assert len(MONTHLY_ACTIVITY_TEXT)==6
+    for text,replacement in MONTHLY_ACTIVITY_TEXT.items():
+        assert text in sql and 'month' in replacement
+        key='hint' if text.endswith('.') else 'label'
+        for cadence,expected in [('weekly',text),('monthly',replacement)]:
+            item={key:text,'value':text}
+            row=dict(fixture(),cadence=cadence,metrics={'groups':[{'items':[item]}]},fields={'decision':text})
+            describe(row,today)
+            assert item[key]==expected and item['value']==row['decision']==text
+
 def sample():
     row=fixture(4)
     row.update(fields={f['key']:'Sample <test> & follow-up' for f in defs['weekly']['fields']},
@@ -59,6 +104,7 @@ def sample():
 
 class Provider:
     revoked=False
+    cadence=None
     def login(self,*args):return dict(access_token='fixture-only',expires_in=3600)
     def access(self,token):return dict(user_id=person,role='office',permissions={},email='test@example.invalid')
     def call(self,path,token,body,limit):
@@ -66,7 +112,11 @@ class Provider:
         if self.revoked:return '{"error":"ACCESS_DENIED"}'
         p=body['payload']
         if p['op']=='list':return json.dumps(dict(manager=False,reports=[fixture(3)],definitions=defs,now=today.isoformat()))
-        if p['op']=='get':return json.dumps(sample())
+        if p['op']=='get':
+            data=sample()
+            if self.cadence:
+                data['report'].update(cadence=self.cadence, starts='2027-01-01',ends='2027-01-31')
+            return json.dumps(data)
         if p['op']=='save':return '{"ok":true}'
         return '{"error":"VERSION_CONFLICT"}'
 
@@ -93,11 +143,18 @@ def test_routes():
     assert post(api,dict(op='return')).status_code==409
     pdf=get(api+'/'+ident+'/pdf')
     assert pdf.status_code==200 and pdf.data.startswith(b'%PDF') and pdf.cache_control.no_store
+    assert 'Custom-U-weekly-' in pdf.headers['Content-Disposition']
+    provider.cadence='monthly'
+    pdf=get(api+'/'+ident+'/pdf')
+    assert 'Custom-U-monthly-2027-01-01-v2.pdf' in pdf.headers['Content-Disposition']
+    assert b'/Title (Monthly staff report)' in pdf.data
     provider.revoked=True
     assert get(api+'/'+ident+'/pdf').status_code==403
     assert get(api).status_code==403
 
 if __name__=='__main__':
     test_score()
+    test_overlapping_periods()
+    test_activity_text()
     test_routes()
     print('PASS quarterly weights and cutoffs, inactive periods, pooled evidence, authenticated routes, PDF and revocation.')

@@ -32,9 +32,21 @@ try {
  await emit('cu-reports-changed');await notice.waitFor({state:'detached'});
  await p.waitForTimeout(100);
  assert.equal(await notice.count(),0);
- payload.pending=[{...pending,event:'today',lane:'monthly'}];
+ payload.pending=[
+  {...pending,event:'today',lane:'weekly',due_at:'2027-05-31T14:00:00Z'},
+  {...pending,id:'monthly-sample',event:'today',lane:'monthly',due_at:'2027-05-31T21:00:00Z'}
+ ];
  await emit('cu-reports-changed');await notice.waitFor();
- assert.match(await notice.innerText(),/Monthly report · Due today/);
+ const links=notice.locator('a');
+ assert.equal(await links.count(),2);
+ assert.match(await links.first().innerText(),/Weekly report · Due today · May 31.*10:00 AM Nassau/);
+ assert.match(await links.last().innerText(),/Monthly report · Due today · May 31.*5:00 PM Nassau/);
+ assert.equal(await links.last().getAttribute('href'),'/hr/reports?id=monthly-sample');
+ payload.pending.shift();
+ await emit('cu-reports-changed');
+ await notice.getByText(/Weekly report/).waitFor({state:'detached'});
+ assert.equal(await links.count(),1);
+ assert.equal(await links.first().getAttribute('href'),'/hr/reports?id=monthly-sample');
  await emit('cu-team-clear');assert.equal(await notice.count(),0);
  await emit('cu-team-status','different');await p.waitForTimeout(100);assert.equal(await notice.count(),0);
  console.log('PASS mobile report alerts, due dates, flagged reports, submission, correction, review, logout and account changes.');

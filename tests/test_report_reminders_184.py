@@ -78,6 +78,14 @@ class Reminders(unittest.TestCase):
         self.assertEqual(self.fixture.calls[2]['state'],'uncertain')
         self.assertEqual(len(self.fixture.sent),1)
 
+    def test_monthly_close_of_business(self):
+        for utc,expected in [('2026-12-31T22:00:00Z','Thursday, December 31, 2026'),
+                             ('2027-05-31T21:00:00Z','Monday, May 31, 2027')]:
+            subject,body=reminder_text({'event':'today','lane':'monthly','due_at':utc})
+            self.assertIn('monthly report is due today',subject)
+            self.assertIn(expected+' at 5:00 PM Nassau time',body)
+            self.assertIn(ORIGIN+'/hr/reports',body)
+
     def test_recheck(self):
         self.fixture.allow=False
         self.runner.run()

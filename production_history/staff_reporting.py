@@ -13,6 +13,16 @@ from staff_access import can
 
 NASSAU = ZoneInfo('America/Nassau')
 
+MONTHLY_ACTIVITY_TEXT = {
+    'Distinct jobs handed over in the week.': 'Distinct jobs handed over in the month.',
+    'Unique quotes accepted by email provider this week.': 'Unique quotes accepted by email provider this month.',
+    'Approved this week': 'Approved this month',
+    'This week’s sent quotes still awaiting a response on the current version.':
+        'This month’s sent quotes still awaiting a response on the current version.',
+    'Unique invoices accepted by email provider this week.': 'Unique invoices accepted by email provider this month.',
+    'Receipts this week': 'Receipts this month',
+}
+
 
 def local(value):
     return datetime.fromisoformat(value.replace('Z', '+00:00')).astimezone(NASSAU)
@@ -24,6 +34,11 @@ def quarter(day):
 
 def rounded(value):
     return float(Decimal(value).quantize(Decimal('.01'), rounding=ROUND_HALF_UP))
+
+
+def cadence(row):
+    # The lane selects the employee's form, even when they also file monthly.
+    return row.get('cadence') or row['lane']
 
 
 def describe(row, now):
@@ -43,13 +58,25 @@ def describe(row, now):
     row.update(status=status, credit=credit)
     if 'fields' in row:
         row['decision'] = row['fields'].get('decision','')
+    if row['lane'] == 'weekly' and cadence(row) == 'monthly':
+        # Use the same activity data in the API and PDF. Leave recorded values,
+        # user-entered notes and work links untouched.
+        for group in (row.get('metrics') or {}).get('groups', []):
+            for item in group.get('items', []):
+                for field in ('label', 'hint'):
+                    if item.get(field) in MONTHLY_ACTIVITY_TEXT:
+                        item[field] = MONTHLY_ACTIVITY_TEXT[item[field]]
     return row
 
 
 def score(rows, definitions, now):
     # Pool eligible cases before weighting. A quiet week cannot cancel a busy one.
     reviews, deadlines, pending = defaultdict(list), defaultdict(list), defaultdict(int)
-    periods, expected = {}, defaultdict(int)
+    periods, expected, reviewed = {}, defaultdict(int), defaultdict(int)
+    # Monthly reports cover the full calendar month. Weekly counts are indivisible,
+    # so check both ends of each week, including across a quarter or year boundary.
+    months = {(r['employee_id'], r['starts'][:7]) for r in rows
+              if cadence(r) == 'monthly' and not r['waived']}
     for row in rows:
         describe(row, now)
         key = row['employee_id'], row['quarter']
@@ -58,7 +85,11 @@ def score(rows, definitions, now):
             continue
         expected[key] += 1
         if row['state'] == 'acknowledged':
-            reviews[key].append(row['evidence'])
+            reviewed[key] += 1
+            covered = cadence(row) == 'weekly' and any(
+                (row['employee_id'], row[date_key][:7]) in months for date_key in ('starts', 'ends'))
+            if not covered:
+                reviews[key].append(row['evidence'])
         elif row['state'] in ('submitted', 'returned'):
             pending[key] += 1
         if row['credit'] is not None:
@@ -82,10 +113,10 @@ def score(rows, definitions, now):
         due = deadlines[key]
         points = sum(Decimal(x['credit']) for x in due)*5/len(due) if due else None
         total = role if points is None or role is None else role * Decimal('.95') + points
-        provisional = key[1] >= quarter(now) or len(reviews[key]) < expected[key] or any(
+        provisional = key[1] >= quarter(now) or reviewed[key] < expected[key] or any(
             r['employee_id'] == key[0] and r['deadline_quarter'] == key[1] and not r['waived']
             and r['credit'] is None for r in rows)
-        results.append(dict(reviewed=len(reviews[key]), expected=expected[key], weight_covered=total_weight,
+        results.append(dict(reviewed=reviewed[key], expected=expected[key], weight_covered=total_weight,
             provisional=provisional, rating=rating(rounded(total)) if total is not None and not provisional else None,
             employee_id=key[0], quarter=key[1], measures=measures,
             role_score=rounded(role) if role is not None else None,
@@ -114,7 +145,7 @@ def report_pdf(data):
     row = data['report']
     defs = data['definitions'][row['lane']]
     person = next(p['label'] for p in data['people'] if p['employee_id']==row['employee_id'])
-    title = row['lane'].title()+' staff report'
+    title = cadence(row).title()+' staff report'
     doc = SimpleDocTemplate(out,pagesize=letter,leftMargin=40,rightMargin=40,topMargin=84,bottomMargin=50,
                             title=title,author='Custom U')
     red, navy = '#a71933', '#192e41'
@@ -185,7 +216,8 @@ def report_pdf(data):
         rate=f"{100*counts['passed']/eligible:.1f}%" if eligible else '—'
         measures.append([m['label'],str(m['weight'])+'%',str(m['target'])+'%',result,rate])
     grid(['Role measure','Weight','Target','Successful','Rate'],measures,[195,65,60,110,90])
-    story.append(block('Quarterly results use acknowledged evidence only. Measures without eligible cases are excluded. Timely reporting contributes up to five points.',9,before=8))
+    story.append(block('Quarterly results use acknowledged evidence only. Measures without eligible cases are excluded. '
+                       'Monthly evidence takes precedence over overlapping weeks. Each required report counts toward the five points for timely reporting.',9,before=8))
     heading('Report history')
     for h in data['history']:
         story.append(block(printable(h['at'])+'   /   '+h['actor']+'   /   '+h['action'].replace('_',' ')+
@@ -251,7 +283,7 @@ def install(app,provider,session,enabled,root,failure):
     def reports_export(ident):
         data=detail(ident)
         row=data['report']
-        name='Custom-U-'+row['lane']+'-'+row['starts']+'-v'+str(row['version'])+'.pdf'
+        name='Custom-U-'+cadence(row)+'-'+row['starts']+'-v'+str(row['version'])+'.pdf'
         return send_file(BytesIO(report_pdf(data)),mimetype='application/pdf',download_name=name,as_attachment=True)
 
     @app.post('/api/hr/reports')

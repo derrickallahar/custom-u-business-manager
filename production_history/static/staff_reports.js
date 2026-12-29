@@ -1,12 +1,12 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id), root=$('surface'), endpoint='/api/hr/reports';
-let state, current, busy=false, dirty=false, tab='Reports', person='', filter='', quarter='';
+let state, current, busy=false, dirty=false, tab='Reports', person='', filter='', schedule='', quarter='';
 const reasons={
  INVALID_REQUEST:'Check the lengths and values of all entries.',
  VERSION_CONFLICT:'This report changed. Copy your unsaved work, then refresh and review the current report.',
  REPORT_INCOMPLETE:'Complete each required section and confirm the KPI counts before submitting.',
- PERIOD_OPEN:'This period is still open. Save a draft and submit after it closes.',
+ PERIOD_OPEN:'Submission has not opened yet. Check the submission date on this report.',
  ACCESS_DENIED:'Your account cannot access this report or action.',
  NOT_FOUND:'This report is unavailable. Check the link or open your reports.',
  INVALID_TRANSITION:'This report has changed. Check its status before continuing.',
@@ -17,7 +17,15 @@ const reasons={
 const phases={draft:'Pending',submitted:'Awaiting review',returned:'Correction requested',acknowledged:'Acknowledged'};
 const categories=['Mistake','Reprint','Equipment','Client change','Feedback','Delay','Other'];
 const personName=id=>state.people.find(x=>x.employee_id===id)?.label||'Staff member';
-const lane=r=>r.lane==='weekly'?'Weekly':'Monthly';
+// The original lane selects the role's questions. The schedule sets the dates.
+const cadence=r=>r.cadence||r.lane;
+const reportName=r=>cadence(r)==='weekly'?'Weekly report':'Monthly report';
+function submitFrom(r){
+ if(r.submit_from)return r.submit_from;
+ const day=new Date(r.ends+'T00:00:00Z');
+ day.setUTCDate(day.getUTCDate()+1);
+ return day.toISOString().slice(0,10);
+}
 const date=d=>d?new Date(d+'T12:00:00Z').toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'}):'—';
 const instant=t=>t?new Date(t).toLocaleString('en-US',{timeZone:'America/Nassau',dateStyle:'medium',timeStyle:'short'}):'—';
 const period=r=>date(r.starts)+' – '+date(r.ends);
@@ -153,21 +161,27 @@ function home(focus=false){
  }
  root.append(box('bar top',nav,btn('Refresh',async()=>{if(leave()){await load();home();}})));
  if(tab==='Working days'){calendar();return;}
- const reports=state.reports.filter(r=>!person||r.employee_id===person);
+ const available=state.reports.filter(r=>!person||r.employee_id===person);
  const choices=box('actions');
  if(state.manager){
   const who=select([['','All employees'],...state.people.map(p=>[p.employee_id,p.label])],person);
   who.onchange=()=>{person=who.value;home();};choices.append(label('Employee',who));
  }
  if(tab==='Quarterly scores'){scores(choices);return;}
- const urgent=reports.filter(r=>active(r)&&r.urgent);
- const decisions=reports.filter(r=>active(r)&&!r.urgent&&r.decision&&!/^(none|no|n\/a|nothing)[.!]?$/i.test(r.decision.trim())&&r.state==='submitted');
- const attention=state.manager?[...urgent,...decisions]:reports.filter(r=>active(r)&&r.state==='returned');
+ if(new Set(available.map(cadence)).size>1){
+  const selector=select([['','All schedules'],['weekly','Weekly'],['monthly','Monthly']],schedule);
+  selector.onchange=()=>{schedule=selector.value;home();};
+  choices.append(label('Schedule',selector));
+ }else schedule='';
+ const reports=available.filter(r=>!schedule||cadence(r)===schedule);
+ const urgent=available.filter(r=>active(r)&&r.urgent);
+ const decisions=available.filter(r=>active(r)&&!r.urgent&&r.decision&&!/^(none|no|n\/a|nothing)[.!]?$/i.test(r.decision.trim())&&r.state==='submitted');
+ const attention=state.manager?[...urgent,...decisions]:available.filter(r=>active(r)&&r.state==='returned');
  if(attention.length){
   const alert=panel(state.manager?'Decisions requested':'Corrections requested','highlight');
   for(const r of attention){
    const message=state.manager?(r.decision||'Open the report to review this flag.'):'Read the review note and resubmit this report.';
-   alert.append(box('bar item',box('fill',highlight((r.urgent?'Urgent · ':'')+personName(r.employee_id)+' · '+period(r)),el('p',message,'pre')),btn('Open report',()=>openReport(r.id))));
+   alert.append(box('bar item',box('fill',highlight((r.urgent?'Urgent · ':'')+personName(r.employee_id)+' · '+reportName(r)+' · '+period(r)),el('p',message,'pre')),btn('Open report',()=>openReport(r.id))));
   }
   root.append(alert);
  }
@@ -187,10 +201,12 @@ function home(focus=false){
  const rows=reports.filter(statuses[filter||'All reports']).sort((a,b)=>Number(active(b))-Number(active(a))||(active(a)?1:-1)*a.due_at.localeCompare(b.due_at));
  if(!rows.length)list.append(muted(state.reports.length?'No reports match these filters.':'No periods are available yet. Your reports will appear here when scheduled.'));
  for(const r of rows){
-  const who=state.manager?personName(r.employee_id):lane(r)+' report';
+  const who=(state.manager?personName(r.employee_id)+' · ':'')+reportName(r);
+  const submission=r.first_submitted_at?'First submitted '+instant(r.first_submitted_at):
+    r.waived?'Waived':'Submit from '+date(submitFrom(r));
   list.append(box('record item',box('',highlight(who),muted(period(r))),
     box('',badge(r),muted(r.waived?'Excluded from scoring':state.today<r.starts?'Opens '+date(r.starts):phases[r.state])),
-    box('',muted('Due '+instant(r.due_at)),muted(r.first_submitted_at?'First submitted '+instant(r.first_submitted_at):'No submission yet')),
+    box('',muted('Due '+instant(r.due_at)),muted(submission)),
     btn(state.manager&&r.state==='submitted'&&!r.waived?'Review':'Open',()=>openReport(r.id),active(r)&&state.today>=r.starts&&(state.manager?r.state==='submitted':['draft','returned'].includes(r.state)))));
  }
  root.append(list);
@@ -198,9 +214,9 @@ function home(focus=false){
   const losses=reports.filter(r=>!r.waived&&r.first_submitted_at&&(r.errors||r.loss_cents||r.causes?.length));
   if(losses.length){
    const p=panel('Reported mistakes and losses');
-   p.append(muted('Submitted reports across all periods. Check causes before attributing a loss. A job may appear in more than one report.'));
-   for(const employee of state.people){
-    const records=losses.filter(r=>r.employee_id===employee.employee_id).sort((a,b)=>b.starts.localeCompare(a.starts));
+   p.append(muted('Weekly and monthly amounts are shown separately. A job may appear in both. Check causes before attributing a loss.'));
+   for(const employee of state.people)for(const frequency of ['monthly','weekly']){
+    const records=losses.filter(r=>r.employee_id===employee.employee_id&&cadence(r)===frequency).sort((a,b)=>b.starts.localeCompare(a.starts));
     if(!records.length)continue;
     const summary=el('details',null,'item');
     const periods=records.filter(r=>r.errors>0).length;
@@ -214,7 +230,7 @@ function home(focus=false){
      logged.get(key).reports.add(r.id);
     }
     const repeating=[...logged.values()].filter(x=>x.reports.size>1).sort((a,b)=>b.reports.size-a.reports.size);
-    summary.append(el('summary',employee.label+' · '+periods+' period'+(periods===1?'':'s')+' with mistakes or reprints · '+cost(amount)+' reported'));
+    summary.append(el('summary',employee.label+' · '+reportName(records[0])+'s · '+periods+' period'+(periods===1?'':'s')+' with mistakes or reprints · '+cost(amount)+' reported'));
     if(repeating.length)summary.open=true;
     summary.append(muted(reprints+' reprints across these reports. Similar wording alone does not establish responsibility.'));
     for(const item of repeating)summary.append(el('p',item.reports.size+' reports cite “'+item.cause+'”','note warn'));
@@ -236,6 +252,7 @@ function scores(choices){
  q.onchange=()=>{quarter=q.value;home();};choices.append(label('Quarter',q));root.append(choices);
  const guide=panel('How scoring works');
  guide.append(el('p','Role KPIs carry 95 points. Complete reports submitted on time earn full credit, up to one working day late earn half and later or missing reports earn zero. Average credit is worth up to 5 points.'),
+ muted('When weekly and monthly reports overlap, role KPIs use the monthly figures to avoid counting work twice. Both deadlines count toward reporting credit.'),
  muted('Role KPIs use the quarter in which the reporting period ends. Reporting credit uses the quarter in which the deadline falls. Corrections preserve the first submission time. Waivers do not count. If no reports are due, the role score stands. Scores do not determine pay.'));
  root.append(guide);
  const people=state.people.filter(p=>!person||p.employee_id===person);
@@ -270,7 +287,7 @@ function calendar(){
  const p=panel('Office closures'),day=field('date'),note=field('text');
  day.min=state.today;
  const form=box('grid',label('Closed on',day),label('Reason',note));
- p.append(muted('Reporting deadlines and reminders use working days in Nassau. Record office closures here. Reopening a date does not shorten an existing extension.'),form);
+ p.append(muted('Monthly reports are due on the last working day of the month. Reporting deadlines and reminders use Nassau time. Record office closures here. Reopening a date does not shorten an existing extension.'),form);
  function change(op,value,reason){
   if(!value||reason.value.trim().length<3)return invalid(value?reason:day,'Select a date and enter a reason of at least three characters.');
   return write({op,day:value,note:reason.value.trim()},'Working days updated.');
@@ -453,11 +470,13 @@ function reviewTools(r,readEvidence,review){
  }
  root.append(p);
 }
-function drawReport({report:r,history:events}){
+function drawReport({report:r,history:events,today}){
+ if(today)state.today=today;
  const def=state.definitions[r.lane],edit=!state.manager&&!r.waived&&state.today>=r.starts&&['draft','returned'].includes(r.state);
  const review=state.manager&&!r.waived&&r.state==='submitted';
+ const firstDay=submitFrom(r);
  root.replaceChildren();current=r;dirty=false;
- heading(lane(r)+' report',true);
+ heading(reportName(r),true);
  const bar=box('bar',btn('All reports',()=>{if(leave())home(true);}));
  bar.append(link('Download PDF',endpoint+'/'+encodeURIComponent(r.id)+'/pdf',true));
  $('status').textContent='';
@@ -467,7 +486,11 @@ function drawReport({report:r,history:events}){
  head.append(muted((r.first_submitted_at?'First submitted '+instant(r.first_submitted_at):'No complete submission yet')+(r.credit==null?'':' · '+r.credit+' / 1 reporting credit')));
  if(r.note)head.append(el('p','Manager note — '+r.note,'note pre'));
  if(!state.manager&&state.today<r.starts)head.append(el('p','You can start this draft on '+date(r.starts)+'.','note'));
- if(edit&&state.today<=r.ends)head.append(el('p','This period is open. You can save a draft now and submit after '+date(r.ends)+'.','note'));
+ if(!r.waived&&!r.first_submitted_at){
+  const prompt=edit&&state.today<firstDay?'Save your draft now. ':'';
+  head.append(el('p',prompt+'Submit from '+date(firstDay)+'.'+
+    (cadence(r)==='monthly'&&firstDay<r.ends?' The report covers the full calendar month even when the last working day falls earlier.':''),'note'));
+ }
  if(state.manager&&r.urgent)head.append(el('p','Urgent · '+(r.fields?.decision||'Review this report promptly.'),'note bad'));
  root.append(bar,head);
  if(state.today<r.starts){
@@ -494,8 +517,8 @@ function drawReport({report:r,history:events}){
   }
   const controls=panel('');controls.id='report-save';
   const send=btn(r.state==='returned'?'Resubmit report':'Submit report',()=>save(true),true);
-  send.disabled=state.today<=r.ends;
-  controls.append(box('actions',btn('Save draft',()=>save(false)),send),muted(send.disabled?'Submit after the reporting period closes.':'Submitting confirms that you checked the figures and included all relevant exceptions.'));
+  send.disabled=state.today<firstDay&&!r.first_submitted_at;
+  controls.append(box('actions',btn('Save draft',()=>save(false)),send),muted(send.disabled?'Submission opens on '+date(firstDay)+'.':'Submitting confirms that you checked the figures and included all relevant exceptions.'));
   root.append(controls);
  }
  if(state.manager)reviewTools(r,evidence,review);
