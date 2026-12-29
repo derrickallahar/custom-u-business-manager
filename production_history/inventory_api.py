@@ -39,6 +39,78 @@ def install(app, provider, session, enabled, root, failure):
             raise failure('ACCESS_DENIED', 403)
         return result
 
+    def stocktake(payload, owner=None):
+        rec,me=session()
+        if not enabled:raise failure('CUSTOMERS_NOT_ENABLED',409)
+        def allowed(user):
+            if not can(user,'inventory.view'):return False
+            if payload['op'] in ('unlink','edit'):return user.get('role')=='admin'
+            if payload['op'] in ('catalogue','prepare') and not can(user,'products.view'):return False
+            return payload['op'] in ('list','get','labels') or (can(user,'inventory.receive') and can(user,'inventory.issue'))
+        if not allowed(me) or not me.get('user_id') or (owner and me['user_id']!=owner):
+            raise failure('ACCESS_DENIED',403)
+        if payload.get('mode') not in ('test','live'):raise failure('INVALID_REQUEST',400)
+        result=parse(provider.call('/rest/v1/rpc/custom_u_stocktake_188',rec['token'],{'payload':payload},limit=4*1024*1024))
+        if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
+        if 'error' in result:
+            code=result['error']
+            raise failure(code,{'ACCESS_DENIED':403,'NOT_FOUND':404,'CODE_IN_USE':409,
+                               'VERSION_CONFLICT':409,'ID_CONFLICT':409,'ALREADY_COUNTED':409}.get(code,400))
+        after=provider.access(rec['token'])
+        if after.get('user_id')!=me['user_id'] or not allowed(after):raise failure('ACCESS_DENIED',403)
+        return result
+
+    @app.get('/stock-catalogue.js')
+    def stock_catalogue_script():
+        return app.response_class((root/'static/stock_catalogue.js').read_bytes(),mimetype='text/javascript')
+
+    @app.get('/api/inventory/catalogue')
+    def stock_catalogue():
+        return jsonify(stocktake({'op':'catalogue','mode':request.args.get('mode')}))
+
+    @app.post('/api/inventory/stocktake')
+    def stocktake_action():
+        request.max_content_length=8000
+        body=request.get_json()
+        fields={'prepare':{'product_id','variant','kind','unit'},'opening':{'id','quantity','location','version'},
+                'edit':{'id','version','active','data'},
+                'link':{'id','code'},'unlink':{'id','code'}}
+        op=body.get('op') if isinstance(body,dict) else None
+        if (not isinstance(op,str) or op not in fields or body.get('confirm') is not True or
+                set(body)!=fields[op]|{'op','mode','confirm'} or
+                any(not isinstance(body[k],str) for k in fields[op]-{'version','data','active'}) or
+                ('version' in body and type(body['version']) is not int) or
+                (op=='edit' and (type(body['active']) is not bool or not isinstance(body['data'],dict))) or
+                not UUID.fullmatch(body.get('product_id') or body.get('id') or '')):
+            raise failure('INVALID_REQUEST',400)
+        return jsonify(stocktake(body))
+
+    @app.post('/api/inventory/labels.pdf')
+    def stocktake_labels():
+        from inventory_labels import render_batch
+        request.max_content_length=8000
+        body=request.get_json()
+        if (not isinstance(body,dict) or set(body)!={'mode','ids'} or not isinstance(body['ids'],list)
+                or not 1<=len(body['ids'])<=100 or any(not isinstance(k,str) or not UUID.fullmatch(k) for k in body['ids'])
+                or len(body['ids'])!=len(set(body['ids']))):
+            raise failure('INVALID_LABEL_REQUEST',400)
+        _,me=session()
+        items=stocktake({'op':'labels',**body},me['user_id'])['data']
+        if ([i['id'] for i in items]!=body['ids'] or any(i['is_test']!=(body['mode']=='test') for i in items)):
+            raise failure('INVALID_PROVIDER_RESPONSE')
+        blob=render_batch(items)
+        _,after=session()
+        if after.get('user_id')!=me['user_id'] or not can(after,'inventory.view'):raise failure('ACCESS_DENIED',403)
+        result=app.response_class(blob,mimetype='application/pdf')
+        result.headers['Content-Disposition']='attachment; filename="Stock-'+body['mode']+'-labels.pdf"'
+        result.headers['Cache-Control']='private, no-store'
+        return result
+
+    def stock_detail(ident,page):
+        if request.args.get('stocktake')=='1':
+            return stocktake({'op':'get','mode':request.args.get('mode'),'id':str(ident),'page':page})
+        return rpc({'op':'get','id':str(ident),'page':page})
+
     @app.get('/inventory')
     @app.get('/inventory/new')
     @app.get('/inventory/<uuid:ident>')
@@ -51,11 +123,12 @@ def install(app, provider, session, enabled, root, failure):
 
     @app.get('/api/inventory')
     def inventory_list():
-        return jsonify(rpc({'op':'list','mode':request.args.get('mode','test'),'q':request.args.get('q',''),'state':request.args.get('state','active'),'page':request.args.get('page','1')}))
+        query=stocktake if request.args.get('stocktake')=='1' else rpc
+        return jsonify(query({'op':'list','mode':request.args.get('mode','test'),'q':request.args.get('q',''),'state':request.args.get('state','active'),'page':request.args.get('page','1')}))
 
     @app.get('/api/inventory/<uuid:ident>')
     def inventory_detail(ident):
-        return jsonify(rpc({'op':'get','id':str(ident),'page':request.args.get('page','1')}))
+        return jsonify(stock_detail(ident,request.args.get('page','1')))
 
     @app.get('/api/inventory/movements/<uuid:ident>')
     def inventory_movement(ident):
@@ -93,7 +166,7 @@ def install(app, provider, session, enabled, root, failure):
         layout=request.args.get('layout','label')
         if len(raw_copies)>3 or not raw_copies.isascii() or not raw_copies.isdigit() or not 1<=int(raw_copies)<=100 or layout not in ('label','sheet'):
             raise failure('INVALID_LABEL_REQUEST',400)
-        row=rpc({'op':'get','id':str(ident),'page':'1'})['data']
+        row=stock_detail(ident,'1')['data']
         blob=render(row,int(raw_copies),layout)
         # Recheck access after generating the document as well.
         rec,me=session()

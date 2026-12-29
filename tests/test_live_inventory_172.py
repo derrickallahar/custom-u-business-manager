@@ -15,12 +15,14 @@ ITEM=FIXTURE['item']
 
 class Provider:
     def __init__(self):
-        self.me={'email':'stock@example.invalid','role':'admin','permissions':{}}
+        self.me={'user_id':'fixture','email':'stock@example.invalid','role':'admin','permissions':{}}
         self.calls=[]
     def login(self,*args):return {'access_token':'inventory-fixture','expires_in':3600}
     def access(self,*args):return self.me
     def call(self,path,token,body,limit=0):
         self.calls.append((path,body))
+        if path.endswith('custom_u_stocktake_188'):
+            return b'{"data":[],"total":0,"page":1,"uncounted":0}'
         assert path.endswith('custom_u_inventory_122')
         payload=body['payload']
         if payload['op']=='list':return b'{"data":[],"total":0,"page":1}'
@@ -43,12 +45,29 @@ class LiveInventory(unittest.TestCase):
         for path in ['/inventory','/inventory/new','/inventory/'+ITEM['id']]:
             response=self.get(path)
             self.assertEqual(response.status_code,200)
-            self.assertIn(b'workspace-shell.js?v=172',response.data)
+            self.assertRegex(response.data,rb'/workspace-assets/workspace-shell[.]js[?]v=[0-9]+')
+            self.assertIn(b'/stock-catalogue.js?v=188', response.data)
+            self.assertIn(b'/inventory.js?v=stock-188', response.data)
             self.assertIn(b'Scan barcode or search',response.data)
-        self.assertIn(b"['Inventory','/inventory'",self.get('/workspace-assets/workspace-shell.js?v=172').data)
+        self.assertIn(b"['Inventory','/inventory'",self.get('/workspace-assets/workspace-shell.js').data)
         self.assertEqual(self.get('/api/inventory?q='+ITEM['barcode']).status_code,200)
         self.assertEqual(self.provider.calls[-1][1]['payload'],
                          {'op':'list','mode':'test','q':ITEM['barcode'],'state':'active','page':'1'})
+
+    def test_stocktake_routes(self):
+        self.assertEqual(self.get('/stock-catalogue.js?v=188').status_code,200)
+        self.assertEqual(self.get('/api/inventory?mode=live&stocktake=1').json['uncounted'],0)
+        self.assertEqual(self.get('/api/inventory/catalogue?mode=live').status_code,200)
+        path='/api/inventory/stocktake'
+        edit=dict(op='edit',mode='live',id=ITEM['id'],version=0,data=ITEM['data'],active=False,confirm=True)
+        self.assertEqual(self.post(path,edit,origin='https://other.example.invalid').status_code,403)
+        self.assertEqual(self.post(path,dict(edit,version=True)).status_code,400)
+        self.assertEqual(self.post(path,dict(edit,confirm=False)).status_code,400)
+        self.assertEqual(self.post(path,edit).status_code,200)
+        self.grant('inventory.view','inventory.receive','inventory.issue')
+        self.assertEqual(self.get('/api/inventory/catalogue?mode=live').status_code,403)
+        self.assertEqual(self.post(path,edit).status_code,403)
+        self.assertEqual(self.post('/api/inventory/labels.pdf',dict(mode='live',ids=[ITEM['id']]*2)).status_code,400)
 
     def test_inventory_access_and_explicit_stock_writes(self):
         move=FIXTURE['inventory']['movements'][0]['request']
