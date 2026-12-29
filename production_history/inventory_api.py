@@ -49,16 +49,18 @@ def install(app, provider, session, enabled, root, failure):
             if not can(user,'inventory.view'):return False
             if payload['op'] in ('unlink','edit'):return user.get('role')=='admin'
             if payload['op'] in ('catalogue','prepare') and not can(user,'products.view'):return False
-            return payload['op'] in ('list','get','labels') or (can(user,'inventory.receive') and can(user,'inventory.issue'))
+            return payload['op'] in ('list','get','labels','detail') or (can(user,'inventory.receive') and can(user,'inventory.issue'))
         if not allowed(me) or not me.get('user_id') or (owner and me['user_id']!=owner):
             raise failure('ACCESS_DENIED',403)
         if payload.get('mode') not in ('test','live'):raise failure('INVALID_REQUEST',400)
-        result=parse(provider.call('/rest/v1/rpc/custom_u_stocktake_188',rec['token'],{'payload':payload},limit=4*1024*1024))
+        endpoint='custom_u_stock_colours_190' if payload['op'] in ('detail','create') else 'custom_u_stocktake_188'
+        result=parse(provider.call('/rest/v1/rpc/'+endpoint,rec['token'],{'payload':payload},limit=4*1024*1024))
         if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
         if 'error' in result:
             code=result['error']
             raise failure(code,{'ACCESS_DENIED':403,'NOT_FOUND':404,'CODE_IN_USE':409,
-                               'VERSION_CONFLICT':409,'ID_CONFLICT':409,'ALREADY_COUNTED':409}.get(code,400))
+                               'VERSION_CONFLICT':409,'ID_CONFLICT':409,'ALREADY_COUNTED':409,
+                               'DUPLICATE_COLOUR':409,'GROUP_CHANGED':409,'GROUP_EXISTS':409}.get(code,400))
         after=provider.access(rec['token'])
         if after.get('user_id')!=me['user_id'] or not allowed(after):raise failure('ACCESS_DENIED',403)
         return result
@@ -70,6 +72,40 @@ def install(app, provider, session, enabled, root, failure):
     @app.get('/sales-scanner.js')
     def sales_scanner_script():
         return app.response_class((root/'static/sales-scanner.js').read_bytes(),mimetype='text/javascript')
+
+    @app.get('/stock-colours.js')
+    def stock_colours_script():
+        return app.response_class((root/'static/stock-colours.js').read_bytes(),mimetype='text/javascript')
+
+    @app.post('/api/inventory/colours')
+    def stock_colours():
+        request.max_content_length=32000
+        body=request.get_json()
+        fields={'request_id','mode','source_id','version','template','base_variant','rows','confirm'}
+        if (not isinstance(body,dict) or set(body)!=fields or body['confirm'] is not True
+            or not isinstance(body['request_id'],str) or not UUID.fullmatch(body['request_id'])
+            or not isinstance(body['base_variant'],str) or len(body['base_variant'])>120
+            or not isinstance(body['rows'],list) or not 1<=len(body['rows'])<=24):
+            raise failure('INVALID_REQUEST',400)
+        if body['source_id'] is None:
+            if body['version'] is not None or not isinstance(body['template'],dict):
+                raise failure('INVALID_REQUEST',400)
+        elif (not isinstance(body['source_id'],str) or not UUID.fullmatch(body['source_id'])
+              or type(body['version']) is not int or body['version']<0 or body['template'] is not None):
+            raise failure('INVALID_REQUEST',400)
+        for row in body['rows']:
+            if (not isinstance(row,dict) or set(row)!={'colour','quantity','location'}
+                or not all(isinstance(v,str) for v in row.values()) or not row['colour'].strip()
+                or len(row['colour'])>60 or len(row['location'])>120):
+                raise failure('INVALID_COLOUR',400)
+            if not re.fullmatch(r'(0|[1-9][0-9]{0,8})([.][0-9]{1,3})?',row['quantity']):
+                raise failure('INVALID_OPENING',400)
+        result=stocktake({'op':'create',**body})
+        ids=result.get('created_ids')
+        if (not isinstance(ids,list) or len(ids)!=len(body['rows'])
+                or not all(isinstance(i,str) and UUID.fullmatch(i) for i in ids) or len(set(ids))!=len(ids)):
+            raise failure('INVALID_PROVIDER_RESPONSE')
+        return jsonify(result)
 
     @app.get('/stock-catalogue.js')
     def stock_catalogue_script():
@@ -119,7 +155,7 @@ def install(app, provider, session, enabled, root, failure):
 
     def stock_detail(ident,page):
         if request.args.get('stocktake')=='1':
-            return stocktake({'op':'get','mode':request.args.get('mode'),'id':str(ident),'page':page})
+            return stocktake({'op':'detail','mode':request.args.get('mode'),'id':str(ident),'page':page})
         return rpc({'op':'get','id':str(ident),'page':page})
 
     @app.get('/inventory')

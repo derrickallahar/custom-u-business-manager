@@ -14,6 +14,7 @@ await db.query('INSERT INTO custom_u_production.products_105(id,data,active) VAL
  ['00000000-0000-4000-8000-000000000188',JSON.stringify(sample)]);
 await db.exec(fs.readFileSync('supabase/migrations/20261230210000_inventory_stocktake_188.sql','utf8'));
 await db.exec(fs.readFileSync('supabase/migrations/20261230210500_inventory_access_188.sql','utf8'));
+await db.exec(fs.readFileSync('supabase/migrations/20261230220000_inventory_colours_190.sql','utf8'));
 await db.query(`UPDATE custom_u_production.staff_access_102 SET permissions=permissions||'{"inventory.view":true,"inventory.receive":true}'::jsonb WHERE user_id=$1`,[staff]);
 await db.query(`UPDATE custom_u_production.staff_access_102 SET permissions=permissions||'{"inventory.view":true,"inventory.receive":true,"inventory.issue":true,"products.view":true}'::jsonb WHERE user_id=$1`,[manager]);
 await who(admin);
@@ -25,7 +26,7 @@ for await(const line of readline.createInterface({input:process.stdin})){
  if(path==='snapshot')out=(await db.query('SELECT public.custom_u_workspace_snapshot_172() r')).rows[0].r;
  else{
  const rpc=path.split('/').pop();
- if(!['custom_u_inventory_122','custom_u_inventory_opening','custom_u_stocktake_188'].includes(rpc))throw Error(rpc);
+ if(!['custom_u_inventory_122','custom_u_inventory_opening','custom_u_stocktake_188','custom_u_stock_colours_190'].includes(rpc))throw Error(rpc);
  out=(await db.query('SELECT public.'+rpc+'($1::jsonb) r',[JSON.stringify(payload)])).rows[0].r;
  }
  console.log(JSON.stringify(out));

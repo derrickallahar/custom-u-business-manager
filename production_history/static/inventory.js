@@ -8,6 +8,10 @@
  const dashboardScan=detailPage?null:new URLSearchParams(location.hash.slice(1)).get('scan');
  if(dashboardScan!==null)history.replaceState(history.state,'',location.pathname+location.search);
  const errors={
+  INVALID_COLOUR:'Check colour names, locations and the combined size and colour length.',
+  DUPLICATE_COLOUR:'That colour already has an item. Check other colours and archived items. No new counts were added.',
+  GROUP_CHANGED:'The base item has changed. Refresh its details and check the name, size and unit.',
+  GROUP_EXISTS:'This colour group already exists. Open an existing colour and select Add colours.',
   ALREADY_COUNTED:'This item already has an opening count. Refresh the item to check it.',
   CODE_IN_USE:'This barcode is already linked to another item. Scan it on the inventory page to check.',
   INVALID_CODE:'Enter a supplier code without spaces. Custom U codes are reserved.',
@@ -18,11 +22,36 @@
   NOT_STOCKABLE:'This product is not available for stock. Check its catalogue entry.',
   INVALID_LABEL_REQUEST:'Select between 1 and 100 different active items.',
   INVALID_OPENING:'Check the opening quantity. Use zero or a positive number with up to three decimal places.',ACCESS_DENIED:'Inventory access ended. Sign in again or ask your administrator to check access.',NOT_FOUND:'This stock record was not found.',INVALID_ITEM:'Check the item name, stock unit, low-stock level and field lengths.',INVALID_REQUEST:'Check the entered values and try again.',REASON_REQUIRED:'Enter a reason of at least three characters.',INVALID_QUANTITY:'Enter a quantity greater than zero.',WHOLE_UNITS_REQUIRED:'This item uses whole units. Enter a whole number.',VERSION_CONFLICT:'Stock or item details changed. Refresh the saved item, review the current quantity, and try again.',INSUFFICIENT_STOCK:'There is not enough stock for this issue. Refresh and check the quantity.',ITEM_INACTIVE:'Reactivate this item before recording stock.',STOCK_REMAINS:'Stock must be zero before this item can be archived.',UNIT_LOCKED:'This stock unit already has movement history. Create a new item to use another unit.',MODE_LOCKED:'TEST/LIVE mode cannot change after an item is created.',ID_CONFLICT:'This request ID belongs to different saved information. Refresh and check the movement history.',NO_CHANGE:'The counted quantity already matches the current stock.',QUANTITY_LIMIT:'This quantity exceeds the supported stock limit.'};
+ let colourSource=false;
+ const colourReminder=()=>colourSource?' Count only units that are not already listed by colour.':'';
  let me=null,busy=false,dirty=false,record=null,page=1,total=0,historyPage=1,historyTotal=0,pending=null,timer=null,newId=crypto.randomUUID();
  function mode(){return record?(record.is_test?'test':'live'):$('mode').value;}
  const can=k=>me?.role==='admin'||me?.permissions?.['inventory.'+k]===true;
  const canCreate=()=>can('view')&&can('receive')&&can('issue');
  const canSave=()=>newPage?canCreate():me?.role==='admin'&&!!record;
+ const colours=window.StockColours?.mount({
+  api,mode,report:status,owner:()=>me?.user_id||me?.email,record:()=>record,
+  canCreate:()=>canCreate()&&!pending,
+  template:()=>record?.data||Object.fromEntries(fields.map(f=>[f,$(f).value.trim()])),
+  print:ids=>run(()=>printSelection(ids)),
+  openItem:id=>{if(!busy&&!dirty&&!pending)location.assign('/inventory/'+id+'?mode='+mode());
+                else status('Save or discard unsaved entries before changing colour.',true);},
+  onSaved:r=>{
+   dirty=false;
+   location.assign('/inventory/'+r.created_ids[0]+'?mode='+mode()+'#colour-summary');
+  }
+ });
+ $('new-colours').addEventListener('click',e=>{
+  if(Number($('opening-quantity').value)!==0||!$('active').checked){
+   e.stopImmediatePropagation();
+   status('Select Active and set the single opening quantity to 0 before entering separate colour counts.',true);
+  }
+ },true);
+ $('add-colours').addEventListener('click',e=>{
+  if(dirty||!$('item-form').hidden||$('supplier-code').value){
+   e.stopImmediatePropagation();status('Finish the current entry or refresh the saved item before adding colours.',true);
+  }
+ },true);
  function status(text,error=false){
   $('status').textContent=text;$('status').dataset.error=String(error);
   $('first-warning').hidden=!error||$('first-count').hidden;
@@ -32,7 +61,7 @@
  }
  function forget(){try{sessionStorage.removeItem(key);}catch{}}
  function clearPending(){pending=null;forget();$('pending').hidden=true;}
- function clear(){clearScan();selected.clear();window.StockCatalogue?.reset(true);$('code-list').replaceChildren();$('supplier-code').value=$('opening-count').value=$('opening-location').value='';me=null;record=null;dirty=false;clearPending();clearInterval(timer);$('workspace').hidden=true;for(const id of ['rows','history','identity','item-name','item-variant','item-location','stock','item-barcode','pending-text'])$(id).replaceChildren();for(const id of [...fields,'opening-quantity','reference','reason'])$(id).value='';window.CustomUShell?.clear();}
+ function clear(){colours?.clear();clearScan();selected.clear();window.StockCatalogue?.reset(true);$('code-list').replaceChildren();$('supplier-code').value=$('opening-count').value=$('opening-location').value='';me=null;record=null;dirty=false;clearPending();clearInterval(timer);$('workspace').hidden=true;for(const id of ['rows','history','identity','item-name','item-variant','item-location','stock','item-barcode','pending-text'])$(id).replaceChildren();for(const id of [...fields,'opening-quantity','reference','reason'])$(id).value='';window.CustomUShell?.clear();}
  async function api(path,body){
   let r,data;try{r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});}catch{throw Error('Connection interrupted. The save is not confirmed. Use the saved-request button to check and retry safely.');}
   try{data=await r.json();}catch{throw Error('The response could not be read. The save is not confirmed. Use the saved-request button to check and retry safely.');}
@@ -41,6 +70,8 @@
  function controls(){
   $('workspace').querySelectorAll('button,input,select,textarea').forEach(e=>{if(!e.closest('#stock-catalogue'))e.disabled=busy||!!pending;});
   $('stock-catalogue').inert=busy||!!pending;
+  $('add-colours').hidden=!colours||!canCreate()||!!pending||!record?.active;
+  $('new-colour-actions').hidden=$('new-colours').hidden=!colours||!newPage||!canCreate()||!!pending;
   $('delete-item').hidden=me?.role!=='admin'||!record?.active;
   $('restore-item').hidden=me?.role!=='admin'||!record||record.active;
   $('retry').disabled=busy||!pending;
@@ -96,7 +127,7 @@
   if([...$('movement-kind').options].some(o=>o.value===old))$('movement-kind').value=old;
   $('movement-form').hidden=!record?.active||record.uncounted||!$('movement-kind').options.length;movementHelp();
  }
- function movementHelp(){const counted=$('movement-kind').value==='count';$('movement-help').textContent=counted?'Enter the actual total counted on the shelf. The difference is saved as an administrator correction with your reason.':'Enter how much to add or remove, using this item’s stock unit. Job and purchase references are recorded in the history.';}
+ function movementHelp(){const counted=$('movement-kind').value==='count';$('movement-help').textContent=counted?'Enter the actual total counted on the shelf. The difference is saved as an administrator correction with your reason.':'Enter how much to add or remove, using this item’s stock unit. Job and purchase references are recorded in the history.';$('movement-help').textContent+=colourReminder();}
  let listGeneration=0,scanTimer,shownPage=1,shownSearch='';
  const popup=$('scan-popup');
  function clearScan(){
@@ -196,8 +227,8 @@
   $('prev').disabled=locked||page<=1;
   $('next').disabled=locked||page*50>=total;
  }
- async function printSelection(){
-  const scope=mode(),ids=[...selected];
+ async function printSelection(ids=[...selected]){
+  const scope=mode();
   if(!ids.length||ids.length>labelLimit)return;
   const response=await fetch('/api/inventory/labels.pdf',{method:'POST',cache:'no-store',credentials:'same-origin',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:scope,ids})});
@@ -349,10 +380,11 @@
  async function loadDetail(){
   const r=await api('/api/inventory/'+itemId+'?stocktake=1&mode='+mode()+'&page='+historyPage);
   if(!r.data||r.data.id!==itemId||r.data.is_test!==(mode()==='test')||!Array.isArray(r.history))throw Error('The saved stock record could not be verified.');
-  record=r.data;historyTotal=r.total;
+  record=r.data;historyTotal=r.total;colourSource=r.colours?.source_id===record.id;colours?.show(r.colours||null);
   $('summary').hidden=false;$('history-card').hidden=false;$('item-name').textContent=record.data.name;$('item-variant').textContent=record.data.variant;
   $('item-location').textContent='Location: '+(record.data.location||'Not set');$('stock').textContent=record.uncounted?'Uncounted':quantityText(record.quantity)+' '+record.data.unit;
   $('stock-note').textContent=!record.active?'Archived':record.uncounted?'Awaiting the first count in '+record.data.unit:Number(record.quantity)<=Number(record.data.reorder_level)?'At or below low-stock level '+quantityText(record.data.reorder_level):'Low-stock level '+quantityText(record.data.reorder_level);
+  if(record.active&&colourSource)$('stock-note').textContent+=' · Separate from stock by colour.';
   $('item-mode').textContent=record.is_test?'TEST stock — practice only':'LIVE stock — actual inventory';$('item-barcode').textContent='Barcode: '+record.barcode;
   $('back').href='/inventory?mode='+mode();$('labels').href='/api/inventory/'+record.id+'/labels.pdf?stocktake=1&mode='+mode();$('label-sheet').href='/api/inventory/'+record.id+'/labels.pdf?layout=sheet&copies=20&stocktake=1&mode='+mode();showDetails();
   movementOptions();
@@ -394,7 +426,7 @@
   $('archive-note').hidden=true;
   $('labels').hidden=$('label-sheet').hidden=!record.active;
   $('first-count').hidden=!record.active||!record.uncounted||!canCreate();
-  $('first-help').textContent='Count in '+record.data.unit+'. Confirming saves the opening quantity once. An administrator can correct it later.';
+  $('first-help').textContent='Count in '+record.data.unit+'. Confirming saves the opening quantity once. An administrator can correct it later.'+colourReminder();
   $('first-warning').hidden=true;
   if(!dirty){
    $('opening-count').value='';$('opening-location').value=record.data.location||'';
@@ -484,7 +516,7 @@
   try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&saved.owner===(me.user_id||me.email)&&['/api/inventory/save','/api/inventory/move','/api/inventory/stocktake'].includes(saved.path)&&saved.body&&typeof saved.body.id==='string')pending=saved;else forget();}catch{forget();}
   if(itemId)await loadDetail();else if(newPage){$('back').href='/inventory?mode='+mode();
    if(!canCreate())throw Error('Adding items requires all three inventory permissions. Ask your administrator to check access.');
-   edit(true);}else{
+   edit(true);colours?.show(null);}else{
    if(canCreate()&&(me.role==='admin'||me.permissions?.['products.view'])&&!pending)
     window.StockCatalogue?.init({api,mode,openItem:id=>location.assign('/inventory/'+id+'?mode='+mode()),report:status});
    await list();
@@ -495,10 +527,16 @@
   }
   pendingUI();status(pending?'A previous stock request needs confirmation. Use the retained request above.':newPage?'Enter the item and opening count. No scanner is needed.':'Inventory ready.');
   timer=setInterval(()=>{
-   if(document.hidden||popup.open||busy||dirty||pending||!me||newPage||!$('item-form').hidden||window.StockCatalogue?.isOpen()||
+   if(document.hidden||popup.open||colours?.isOpen()||busy||dirty||pending||!me||newPage||!$('item-form').hidden||window.StockCatalogue?.isOpen()||
       document.activeElement?.matches('input,textarea,select')||$('supplier-code').value)return;
    if(itemId)run(loadDetail);
    else list(false,true).catch(e=>{if(!busy)status(e.message,true);});
   },5000);
- }).then(focusAction);
+ }).then(()=>{
+  if(location.hash==='#colour-summary'&&!$('colour-summary').hidden){
+   $('colour-summary').scrollIntoView({block:'start'});
+   history.replaceState(history.state,'',location.pathname+location.search);
+  }
+  focusAction();
+ });
 })();

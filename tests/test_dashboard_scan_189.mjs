@@ -30,7 +30,7 @@ try{
    return route.fulfill({json:{data:[item],page:1,uncounted:0,total:1}});
   }
   const file=({'/':'index.html','/inventory':'inventory.html','/stock-catalogue.js':'stock_catalogue.js'})[path]||path.slice(1);
-  if(!['index.html','inventory.html','stock_catalogue.js','app.js','inventory.js','barcode-input.js'].includes(file)){
+  if(!['index.html','inventory.html','stock_catalogue.js','stock-colours.js','app.js','inventory.js','barcode-input.js'].includes(file)){
    errors.push(path);return route.abort();
   }
   return route.fulfill({body:readFileSync(root+file),contentType:file.endsWith('.js')?'text/javascript':'text/html'});
