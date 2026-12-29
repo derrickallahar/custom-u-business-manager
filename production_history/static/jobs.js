@@ -6,7 +6,7 @@ let liveWorkflow=false, workflowManager=false;
 let me=null,busy=false,record=null,dirty=false,page=1,sourcePage=1,total=0,sourceTotal=0;
 const can=k=>me?.role==='admin'||me?.permissions?.[k]===true,canCreate=()=>can('jobs.view')&&can('jobs.create')&&(mode()==='test'||liveWorkflow||can('quotes.view')),mode=()=>el('mode').value;
 function status(s,error=false){el('status').textContent=s;el('status').dataset.error=String(error);if(!el('editor').hidden){el('edit-status').textContent=s;el('edit-status').dataset.error=String(error);}}
-function clear(){resetExtras();el('artwork-link').hidden=true;el('artwork-link').removeAttribute('href');me=null;record=null;dirty=false;el('workspace').hidden=true;el('editor').hidden=true;el('sources-card').hidden=true;for(const id of ['identity','board','source-rows','job-lines','history','job-title','job-number','source-info-detail','gate','release-info','counts','page-info','edit-status'])el(id).replaceChildren();document.querySelectorAll('#job-fields input,#job-fields textarea').forEach(x=>{x.value='';x.checked=false;});el('quotes-nav').hidden=true;el('staff-nav').hidden=true;}
+function clear(){resetBoardRequests();resetExtras();el('artwork-link').hidden=true;el('artwork-link').removeAttribute('href');me=null;record=null;dirty=false;el('workspace').hidden=true;el('editor').hidden=true;el('sources-card').hidden=true;for(const id of ['identity','board','source-rows','job-lines','history','job-title','job-number','source-info-detail','gate','release-info','counts','page-info','edit-status'])el(id).replaceChildren();document.querySelectorAll('#job-fields input,#job-fields textarea').forEach(x=>{x.value='';x.checked=false;});el('quotes-nav').hidden=true;el('staff-nav').hidden=true;}
 async function api(path,body){let r;try{r=await fetch(path,{method:body?'POST':'GET',credentials:'same-origin',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});}catch{throw Error('Connection failed. Save is not confirmed. Reload the saved job before retrying.');}if(r.status===401||r.status===403){clear();throw Error('Access denied. Return to Workspace to sign in or ask your administrator to check access.');}let d;try{d=await r.json();}catch{throw Error('The server returned an unreadable response. Save is not confirmed; reload before retrying.');}if(!r.ok)throw Error(messages[d.error]||('Request failed: '+(d.error||r.status)));return d;}
 let pickup=null,pickupAvailable=false,pickupPreviewOnly=true;
 const pickupMessages={PICKUP_TEST_ONLY:'Pickup reminders are in preview. Use a TEST job.',PICKUP_REVIEW_REQUIRED:'Confirm customer pickup and verify the email before saving.',PICKUP_LOCKED:'Pickup settings are locked after the job is ready or cancelled.',PICKUP_NOT_READY:'A saved ready pickup is required.'};
@@ -43,6 +43,82 @@ function drawReport(rows){
  }
  board.append(rows.length?table:node('p','No matching jobs.'));
 }
+const requestKinds={graphic_request:'Graphic request',work_order:'Production work order',event_order:'Event work order'};
+const requestStates={submitted:'Submitted',accepted:'Accepted',needs_info:'Needs information'};
+let requestPage=1;
+for(const [button,target] of [['jump-requests','board-requests'],['jump-jobs','counts']]){
+ el(button).onclick=()=>{
+  el(target).focus({preventScroll:true});
+  el(target).scrollIntoView({block:'start'});
+ };
+}
+function resetBoardRequests(){
+ el('board-shortcuts').hidden=true;
+ el('jump-requests').textContent='Open requests';
+ el('board-requests').hidden=true;
+ el('requests-pager').hidden=true;
+ el('request-list').replaceChildren();
+ for(const id of ['requests-message','requests-count','requests-page'])el(id).textContent='';
+}
+function requestCard(r){
+ const card=node('article',undefined,'job'+(r.priority==='urgent'?' urgent':''));
+ const top=node('div',undefined,'row');
+ const link=node('a',requestKinds[r.kind]+' #'+r.serial);
+ link.href='/jobs/requests?'+new URLSearchParams({mode:mode(),id:r.id});
+ top.append(link,node('span',requestStates[r.status],'request-state '+r.status));
+ card.append(top,node('h4',[r.client,r.title].filter(Boolean).join(' · ')));
+ const team=r.teammates||[],youLead=r.assignee&&r.assignee===me.user_id;
+ const owner=r.assignee?(youLead?'You lead':r.owner_label?'Lead · '+r.owner_label:'Lead assigned'):'Unassigned';
+ const helpers=team.length?' + '+team.length+' teammate'+(team.length===1?'':'s'):'';
+ card.append(node('p',owner+helpers+(team.includes(me.user_id)?' (including you)':''),'muted'));
+ const priority={urgent:'Urgent',high:'High priority',normal:'Normal'}[r.priority]||'Normal';
+ const due=r.due_date,overdue=late(due);
+ card.append(node('p',priority+' · '+(due?'Due '+due+(overdue?' · Overdue':''):'No due date'),overdue?'overdue':'muted'));
+ if(r.job_id&&r.job_number){
+  const job=node('p','Linked job · ');
+  job.append(jobAnchor({id:r.job_id,number:r.job_number,is_test:mode()==='test'}));
+  card.append(job);
+ }
+ return card;
+}
+async function drawBoardRequests(target=1){
+ resetBoardRequests();
+ if(creationPage||document.body.classList.contains('cu-record-page')||el('job-lane').value!=='all')return;
+ el('board-requests').hidden=false;
+ const message=el('requests-message'),panel=el('request-list');
+ message.textContent='Loading open requests…';
+ const q=el('search').value.trim(),kind=el('request-kind').value;
+ try{
+  const query=new URLSearchParams({mode:mode(),q,kind,page:target});
+  const result=await api('/api/jobs/requests/board?'+query);
+  if(!me)return;
+  const {data,total,page,page_size}=result;
+  const last=Math.max(1,Math.ceil(total/page_size));
+  if(page>last)return drawBoardRequests(last);
+  const cards=data.map(requestCard);
+  requestPage=page;
+  el('requests-count').textContent='('+total+')';
+  el('jump-requests').textContent='Open requests ('+total+')';
+  el('board-shortcuts').hidden=false;
+  message.textContent=total?'':(q||kind?'No open requests match these filters.':'No open requests in '+mode().toUpperCase()+' mode.');
+  panel.replaceChildren(...cards);
+  panel.scrollTop=0;
+  el('requests-pager').hidden=last<=1;
+  el('requests-page').textContent='Page '+page+' of '+last;
+  el('requests-prev').hidden=page<=1;
+  el('requests-next').hidden=page>=last;
+ }catch(error){
+  if(!me)throw error;
+  message.textContent='Could not load open requests. Use Search / refresh to retry.';
+ }
+}
+el('request-kind').onchange=()=>run(()=>drawBoardRequests());
+for(const [id,delta] of [['requests-prev',-1],['requests-next',1]]){
+ el(id).onclick=()=>run(async()=>{
+  await drawBoardRequests(requestPage+delta);
+  el('board-requests').scrollIntoView({block:'nearest'});
+ });
+}
 async function drawMine(rows){
  const board=el('board'),requests=node('section',undefined,'column'),wrap=node('section',undefined,'column');
  requests.id='mine-requests';wrap.id='mine-board';
@@ -60,7 +136,7 @@ async function drawMine(rows){
    node('strong',next[phase]||(j.gate.ready?stages[j.status]:messages[j.gate.code]||stages[j.status])));
   wrap.append(card);
  }
- const kinds={graphic_request:'Graphic request',work_order:'Production work order',event_order:'Event work order'};
+ const kinds=requestKinds;
  const q=el('search').value.trim().toLowerCase();
  let assigned;
  try{
@@ -300,14 +376,20 @@ async function run(fn){if(busy)return;busy=true;controls();try{await fn();}catch
 function leave(){return !dirty||window.confirm('Discard unsaved job details?');}
 function node(tag,text,className){const x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(className)x.className=className;return x;}
 function late(d){const x=new Date(),today=[x.getFullYear(),String(x.getMonth()+1).padStart(2,'0'),String(x.getDate()).padStart(2,'0')].join('-');return d&&d<today;}
-async function list(){
+async function list(keepRequestPage=false){
  const lane=el('job-lane').value;el('cost-export').hidden=lane!=='profit'||me.role!=='admin';
  el('requests-link').href='/jobs/requests?mode='+mode();
  el('board').dataset.lane=lane;
  el('board').replaceChildren();
- el('search').placeholder=lane==='mine'?'Search jobs and assigned requests':'Search this mode';
+ el('search').placeholder=lane==='mine'?'Search jobs and assigned requests':lane==='all'?'Search jobs and requests':'Search jobs';
  el('board-title').textContent={mine:'My Work',profit:'Job profitability',all:'Production board'}[lane];
- const r=lane!=='all'?await workflowApi({op:lane,q:el('search').value,status:el('stage').value,is_test:mode()==='test',page}):await api('/api/jobs?'+new URLSearchParams({mode:mode(),q:el('search').value,status:el('stage').value,page}));total=r.total;el('board').replaceChildren();el('counts').textContent=Object.entries(stages).map(([k,v])=>v+': '+(r.counts[k]||0)).join(' · ');el('page-info').textContent=`${total} ${mode().toUpperCase()} jobs · Page ${page} of ${Math.max(1,Math.ceil(total/50))}`;
+ // Fetch the independent lists together. Wait for both before enabling any controls.
+ const results=await Promise.allSettled([loadJobs(lane),drawBoardRequests(keepRequestPage?requestPage:1)]);
+ const failed=results.find(item=>item.status==='rejected');
+ if(failed)throw failed.reason;
+}
+async function loadJobs(lane){
+ const r=lane!=='all'?await workflowApi({op:lane,q:el('search').value,status:el('stage').value,is_test:mode()==='test',page}):await api('/api/jobs?'+new URLSearchParams({mode:mode(),q:el('search').value,status:el('stage').value,page}));if(!me)return;total=r.total;el('board').replaceChildren();el('counts').textContent=Object.entries(stages).map(([k,v])=>v+': '+(r.counts[k]||0)).join(' · ');el('page-info').textContent=`${total} ${mode().toUpperCase()} jobs · Page ${page} of ${Math.max(1,Math.ceil(total/50))}`;
  if(lane==='profit'){drawReport(r.data);return;}
  if(lane==='mine')return drawMine(r.data);
  for(const [key,label] of Object.entries(stages)){if(el('stage').value&&el('stage').value!==key)continue;const col=node('section',undefined,'column');col.append(node('h3',label));const jobs=r.data.filter(j=>j.status===key);if(!jobs.length)col.append(node('p','No jobs on this page.','muted'));for(const j of jobs){const card=node('article',undefined,'job'+(j.details.priority==='urgent'?' urgent':''));card.append(node('span',(j.is_test?'TEST · ':'LIVE · ')+j.number,'tag'),node('p',j.source.customer_name),node('strong',j.source.title),node('p',(j.details.assigned_to||'Unassigned')+' · '+j.details.priority));const due=j.details.due_date;card.append(node('p',due?'Due '+due+(late(due)&&!['completed','cancelled'].includes(j.status)?' · Overdue':''):'No due date',late(due)&&!['completed','cancelled'].includes(j.status)?'overdue':'muted'));if(j.source.workflow_162)card.append(node('p',phases[j.source.workflow_162.phase]||j.status,'muted'));if(!j.source.workflow_162&&!j.gate.ready&&!['completed','cancelled'].includes(j.status))card.append(node('p',messages[j.gate.code]||j.gate.code,'muted'));const b=node('button','Open job');b.type='button';b.dataset.openPage='/jobs?id='+encodeURIComponent(j.id)+'&mode='+(j.is_test?'test':'live');b.onclick=()=>run(async()=>{if(leave())await open(j.id);});card.append(b);col.append(card);}el('board').append(col);}}
@@ -345,12 +427,26 @@ el('job-form').onsubmit=e=>{e.preventDefault();if(!record||busy)return;const bod
 el('move-form').onsubmit=e=>{e.preventDefault();if(!record||busy)return;if(dirty){status('Save job details before changing the stage.',true);return;}const body={op:['completed','cancelled'].includes(record.status)?'reopen':'transition',id:record.id,version:record.version,status:el('next-stage').value,reason:el('move-reason').value,confirm:el('move-confirm').checked};run(async()=>{const r=await api('/api/jobs/save',body);await open(r.data.id);await list();status('Saved and reloaded: '+stages[record.status]+'.');});};
 el('reload-job').onclick=()=>run(async()=>{if(record&&leave())await open(record.id);});el('close-job').onclick=()=>{if(leave()){dirty=false;record=null;el('editor').hidden=true;}};
 el('filters').onsubmit=e=>{e.preventDefault();run(async()=>{page=1;await list();status('Production board refreshed.');});};
-el('mode').onchange=()=>run(async()=>{linkedInvoice=null;if(!leave()){el('mode').value=el('mode').value==='test'?'live':'test';return;}record=null;dirty=false;el('editor').hidden=true;el('sources-card').hidden=true;page=1;if(creationPage){sourcePage=1;await sources();}else await list();status('Showing '+mode().toUpperCase()+' jobs.');});
+el('mode').onchange=()=>run(async()=>{linkedInvoice=null;if(!leave()){el('mode').value=el('mode').value==='test'?'live':'test';return;}record=null;dirty=false;el('editor').hidden=true;el('sources-card').hidden=true;page=1;
+ if(creationPage){sourcePage=1;await sources();}
+ else{
+  const url=new URL(location.href);
+  url.searchParams.set('mode',mode());
+  history.replaceState(history.state,'',url);
+  await list();
+ }
+ status('Showing '+mode().toUpperCase()+' jobs.');});
 el('new-job').onclick=()=>run(async()=>{if(leave()){dirty=false;record=null;el('editor').hidden=true;sourcePage=1;await sources();}});el('close-sources').onclick=()=>el('sources-card').hidden=true;
 el('source-search').onsubmit=e=>{e.preventDefault();run(async()=>{linkedInvoice=null;sourcePage=1;await sources();});};
-for(const [id,change] of [['prev',-1],['next',1]])el(id).onclick=()=>run(async()=>{page+=change;await list();});for(const [id,change] of [['source-prev',-1],['source-next',1]])el(id).onclick=()=>run(async()=>{sourcePage+=change;await sources();});
+for(const [id,change] of [['prev',-1],['next',1]])el(id).onclick=()=>run(async()=>{page+=change;await list(true);});for(const [id,change] of [['source-prev',-1],['source-next',1]])el(id).onclick=()=>run(async()=>{sourcePage+=change;await sources();});
+window.addEventListener('pageshow',event=>{
+ if(event.persisted&&me&&!creationPage&&!dirty)run(()=>list(true));
+});
 el('logout').onclick=()=>run(async()=>{if(!leave())return;clear();await api('/api/logout',{});status('Signed out.');});window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
 run(async()=>{const r=await api('/api/session');me=r.me;if(!can('jobs.view')){clear();throw Error('Job access is not enabled. Ask your administrator to assign it.');}el('workspace').hidden=false;el('identity').textContent=me.email;el('quotes-nav').hidden=!can('quotes.view');el('staff-nav').hidden=me.role!=='admin';const access=await workflowApi({op:'capabilities'}).catch(()=>({})); liveWorkflow=access.live_enabled===true; workflowManager=access.can_approve_start===true; if(new URLSearchParams(location.search).get('mode')==='live')el('mode').value='live';const params=new URLSearchParams(location.search);
+ // Production shortcuts use the bare path. Never override an explicit mode,
+ // a create/record link or the practice default on a test installation.
+ if(!creationPage&&!location.search&&location.hostname==='manager.custom-u.com'&&liveWorkflow)el('mode').value='live';
  if(me.role==='admin')el('job-lane').add(new Option('Job profitability','profit'));
  if(params.get('mine')==='1')el('job-lane').value='mine';
  else if(params.get('report')==='1'&&me.role==='admin')el('job-lane').value='profit';
@@ -358,4 +454,4 @@ run(async()=>{const r=await api('/api/session');me=r.me;if(!can('jobs.view')){cl
   if(!(mode()==='test'||liveWorkflow))throw Error('Invoice jobs are not enabled yet.');
   linkedInvoice=params.get('invoice');
  }
- if(!creationPage)await list();else if(!canCreate())throw Error('Your account cannot create jobs. Use Back to jobs.');status('Choose a saved job or create a new job.');const requested=new URLSearchParams(location.search).get('id');if(requested){if(!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requested))throw Error('Invalid job link.');await open(requested);return;}const q=new URLSearchParams(location.search).get('quote');if(q&&canCreate()&&can('quotes.view')){const r=await api('/api/quotes/'+encodeURIComponent(q));el('source-query').value=r.data.number;await sources();}else if(creationPage)await sources();});
+ if(!creationPage)await list();else if(!canCreate())throw Error('Your account cannot create jobs. Use Back to jobs.');status(creationPage?'Choose a source for the new job.':'');const requested=new URLSearchParams(location.search).get('id');if(requested){if(!/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requested))throw Error('Invalid job link.');await open(requested);return;}const q=new URLSearchParams(location.search).get('quote');if(q&&canCreate()&&can('quotes.view')){const r=await api('/api/quotes/'+encodeURIComponent(q));el('source-query').value=r.data.number;await sources();}else if(creationPage)await sources();});

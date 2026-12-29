@@ -41,8 +41,18 @@ with app.test_client() as c:
     assert post('unknown').status_code==400
     assert post('sources',kind='invoice').status_code==403
     assert not provider.calls
+    board='/api/jobs/requests/board'
+    for bad in ('mode=invalid','kind=draft','page=0','page=-1','page=10000','q='+'a'*201):
+        assert c.get(board+'?'+bad).status_code==400
+    assert not provider.calls
+    assert c.post(board,json={'op':'complete'}).status_code==405
+    assert c.get(board).status_code==200
+    assert provider.calls[-1][1]['payload']=={'mode':'test','kind':'','q':'','page':1}
     assert c.get('/api/jobs/requests/mine?mode=invalid').status_code==400
     for mode in ('live','test'):
+        res=c.get(board+'?mode='+mode+'&q=%2312&kind=event_order&page=2&assignee=ignored')
+        assert res.status_code==200 and res.cache_control.no_store and res.cache_control.private
+        assert provider.calls[-1]==('/rest/v1/rpc/custom_u_intake_board_186',{'payload':{'mode':mode,'q':'#12','kind':'event_order','page':2}})
         res=c.get('/api/jobs/requests/mine?mode='+mode+'&assignee=ignored')
         assert res.status_code==200 and res.cache_control.no_store
         assert provider.calls[-1]==('/rest/v1/rpc/custom_u_intake_166',{'payload':{'op':'mine','mode':mode}})
@@ -52,9 +62,14 @@ with app.test_client() as c:
     assert post('create',kind='invoice').status_code==200
     assert post('create',kind='quote').status_code==403
     provider.revoke=True
+    assert c.get(board).status_code==403
     assert c.get('/api/jobs/requests/mine?mode=live').status_code==403
     assert post('mine').status_code==403
+    provider.me['permissions'].clear()
+    count=len(provider.calls)
+    assert c.get(board).status_code==403 and len(provider.calls)==count
     provider.me=None
+    assert c.get(board).status_code==401
     assert c.get('/api/jobs/requests/mine?mode=live').status_code==401
     assert post('capabilities').status_code==401
 print('PASS: jobs, requests, signed-out, permissions and session refresh.')

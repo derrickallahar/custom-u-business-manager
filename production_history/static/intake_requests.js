@@ -436,6 +436,7 @@ function render(scroll,selection=null){
 }
 window.addEventListener('beforeunload',e=>{if(dirty||pendingAttachments.length){e.preventDefault();e.returnValue='';}});
 function modeNav(){
+ $('back-to-production').href=modeURL('/jobs');
  const nav=$('intake-mode'),notice=$('intake-notice');nav.replaceChildren();
  for(const [m,label] of [['test','Practice requests (TEST)'],['live','Work requests (LIVE)']]){
   if(m==='live'&&!queue?.live_available&&!isLive)continue;

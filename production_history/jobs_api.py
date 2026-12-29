@@ -76,8 +76,9 @@ def install(app,provider,session,enabled,root,failure):
         if after.get('user_id')!=me.get('user_id') or after.get('role')!=me.get('role') or not allowed(after,'jobs',{'op':'get'}):
             raise failure('ACCESS_DENIED',403)
 
-    def intake_rpc(payload, rec, me, *, object_store=False):
-        endpoint='custom_u_intake_objects_167' if object_store else 'custom_u_intake_166'
+    def intake_rpc(payload, rec, me, *, object_store=False, board=False):
+        endpoint=('custom_u_intake_board_186' if board else
+                  'custom_u_intake_objects_167' if object_store else 'custom_u_intake_166')
         result=parse(provider.call('/rest/v1/rpc/'+endpoint,rec['token'],{'payload':{**payload,'mode':intake_mode()}},limit=1024*1024))
         if not isinstance(result,dict):raise failure('INVALID_PROVIDER_RESPONSE')
         if result.get('error'):
@@ -115,6 +116,16 @@ def install(app,provider,session,enabled,root,failure):
     @app.get('/api/jobs/requests/mine')
     def request_intake_mine():
         return intake_json(intake_rpc({'op':'mine'},*intake_gate()))
+
+    @app.get('/api/jobs/requests/board')
+    def request_intake_board():
+        rec,me=intake_gate()
+        q=request.args.get('q','').strip()
+        kind=request.args.get('kind','')
+        page=request.args.get('page','1')
+        if len(q)>200 or kind not in ('','work_order','event_order','graphic_request') or not re.fullmatch('[1-9][0-9]{0,3}',page):
+            raise failure('INVALID_REQUEST',400)
+        return intake_json(intake_rpc({'q':q,'kind':kind,'page':int(page)},rec,me,board=True))
 
     @app.get('/api/jobs/requests/<uuid:ident>')
     def request_intake_detail(ident):

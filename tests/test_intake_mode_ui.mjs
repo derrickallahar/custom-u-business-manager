@@ -29,7 +29,9 @@ for(const mode of ['test','live']) for(const [route,kind] of [['New production w
   }
   throw Error(url);
  };
- w.eval(js);await wait(()=>btn(route));btn(route).click();await wait(()=>d.querySelector('#request-attachments input[type=file]'));
+ w.eval(js);await wait(()=>btn(route));
+ assert.equal(d.querySelector('#back-to-production').getAttribute('href'),'/jobs?mode='+mode);
+ btn(route).click();await wait(()=>d.querySelector('#request-attachments input[type=file]'));
  assert.match(d.querySelector('#request-attachments').textContent,/Nothing uploads until you save/);
  const file=d.querySelector('input[type=file]');
  Object.defineProperty(file,'files',{value:[new w.File(['SAMPLE'],'Sample.pdf'),new w.File(['SAMPLE'],'Logo.png'),new w.File(['SAMPLE'],'Layout.jpg'),new w.File(['SAMPLE'],'Clip.mp4')]});

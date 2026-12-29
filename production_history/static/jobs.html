@@ -8,12 +8,61 @@
 #mine-board .job,#mine-requests .job{margin:0 0 12px}
 @media(min-width:851px){#board[data-lane=mine]{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #job-lane{margin-bottom:8px}#material-list li{margin-bottom:6px}
-</style></head><body><main><header><h1>CUSTOM U · Jobs & production</h1><nav><a href="/">Workspace</a> · <a id="quotes-nav" href="/quotes" hidden>Quotes</a> · <a id="staff-nav" href="/staff" hidden>Staff access</a></nav></header>
+#board-shortcuts{display:flex;gap:10px;align-items:center}
+#board-shortcuts button{font-size:14px;font-weight:600;color:var(--red);padding:10px 12px}
+#jump-requests{border-color:#eac0c8;background:#fff5f6}
+#board-requests,#counts{scroll-margin-top:18px}
+@media(max-width:760px){#board-requests,#counts{scroll-margin-top:180px}}
+@media(min-width:761px){.cu-layout #workspace>.row:has(#identity){display:none}}
+#filters .grid{grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:12px}
+#filters .grid label,#filters #job-lane{margin-bottom:0}
+#filters select,#request-kind{max-width:100%}
+#filters .board-search{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:12px 0}
+.board-search label{flex:1 1 240px;margin:0;min-width:0}
+#board-requests{margin-top:20px;padding:16px;background:#f5f6fa;border-radius:10px}
+#board-requests h3{margin:0}
+#board-requests h3 span{font-weight:500}
+#request-kind{padding:8px 10px;font-size:14px}
+#request-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr));gap:12px;max-height:26rem;overflow:auto;scroll-padding:6px}
+#request-list:not(:empty){margin-top:12px;padding:3px}
+#request-list .job{margin:0;min-width:0;padding:14px;font-size:14px}
+#request-list .row{gap:7px;align-items:baseline}
+#request-list a{font-weight:600;text-underline-offset:3px}
+#request-list h4{font-size:16px;line-height:1.4;margin:10px 0 6px}
+#request-list p{margin:5px 0 0}
+.request-state{font-size:12px;font-weight:600;background:#e9eff9;color:#25466d;padding:3px 8px;border-radius:6px}
+.request-state.accepted{background:#e2f3eb;color:#19583d}
+.request-state.needs_info{background:#fff0cd;color:#77430d}
+#requests-message{margin:9px 0 0}
+#requests-message:empty{margin:0}
+#requests-pager{margin-top:12px;gap:8px}
+#requests-pager button{font-size:14px;padding:8px 12px}
+@media(max-width:480px){#board-requests{padding:12px}#request-kind,.board-search button{width:100%}}
+</style></head><body><main><header><h1>CUSTOM U · Jobs & production</h1><div id="board-shortcuts" hidden>
+<button type="button" id="jump-requests">Open requests</button>
+<button type="button" id="jump-jobs">Job stages</button></div><nav><a href="/">Workspace</a> · <a id="quotes-nav" href="/quotes" hidden>Quotes</a> · <a id="staff-nav" href="/staff" hidden>Staff access</a></nav></header>
 <p id="status" class="status" role="status" aria-live="polite">Loading…</p><div id="workspace" hidden><div class="row"><span id="identity"></span><button id="logout" type="button">Sign out</button></div>
-<p class="notice">Use TEST mode for practice. The expanded workflow supports new jobs from a quote, invoice, or no document when enabled. Existing jobs keep their current workflow. Record customer and artwork approval before production; the required deposit is checked against the matching TEST or LIVE invoice.</p>
+<p class="notice">Use TEST for practice. Before production, record customer and artwork approval. The deposit check uses the matching TEST or LIVE invoice.</p>
 <section class="card"><div class="row"><h2 id="board-title">Production board</h2><a id="requests-link" href="/jobs/requests">Work and graphic requests</a><button id="new-job" class="primary" type="button" hidden>Create job</button></div>
-<form id="filters"><div class="grid"><label>Show<select id="job-lane"><option value="all">All jobs</option><option value="mine">My Work</option></select></label><label>Records<select id="mode"><option value="test">TEST — practice jobs</option><option value="live">LIVE — real jobs</option></select></label><label>Stage<select id="stage"><option value="">All stages</option><option value="planning">Planning / approvals</option><option value="in_production">In production</option><option value="ready">Ready for collection / installation</option><option value="completed">Completed</option><option value="on_hold">On hold</option><option value="cancelled">Cancelled</option></select></label></div><label>Find job, customer, quote or assignee<input id="search" maxlength="200" placeholder="Search this mode"></label><button type="submit">Search / refresh</button></form>
-<button id="cost-export" hidden type="button">Download private cost history</button><p id="counts" class="muted"></p><div id="board" class="board"></div><p id="page-info"></p><div class="actions"><button id="prev">Previous</button><button id="next">Next</button></div></section>
+<form id="filters"><div class="grid"><label>Show<select id="job-lane"><option value="all">All jobs and requests</option><option value="mine">My Work</option></select></label><label>Records<select id="mode"><option value="test">TEST — practice jobs</option><option value="live">LIVE — real jobs</option></select></label><label>Job stage<select id="stage"><option value="">All stages</option><option value="planning">Planning / approvals</option><option value="in_production">In production</option><option value="ready">Ready for collection / installation</option><option value="completed">Completed</option><option value="on_hold">On hold</option><option value="cancelled">Cancelled</option></select></label></div><div class="board-search"><label>Find a job, request, customer, quote or assignee<input id="search" maxlength="200" placeholder="Search this mode"></label><button type="submit">Search / refresh</button></div></form>
+<button id="cost-export" hidden type="button">Download private cost history</button>
+<section id="board-requests" tabindex="-1" hidden aria-labelledby="request-heading">
+ <div class="row">
+  <h3 id="request-heading">Open requests <span id="requests-count"></span></h3>
+  <select id="request-kind" aria-label="Filter open requests by type">
+   <option value="">All request types</option><option value="work_order">Production work orders</option>
+   <option value="event_order">Event work orders</option><option value="graphic_request">Graphic requests</option>
+  </select>
+ </div>
+ <p id="requests-message" class="muted" role="status"></p>
+ <div id="request-list"></div>
+ <div id="requests-pager" class="row" hidden>
+  <button type="button" id="requests-prev">Previous requests</button>
+  <span id="requests-page" class="muted"></span>
+  <button type="button" id="requests-next">Next requests</button>
+ </div>
+</section>
+<p id="counts" tabindex="-1" class="muted"></p><div id="board" class="board"></div><p id="page-info"></p><div class="actions"><button id="prev">Previous</button><button id="next">Next</button></div></section>
 <section id="sources-card" class="card" hidden><div id="source-options" hidden><label>Start from<select id="source-kind"><option value="quote">Finalised quote</option><option value="invoice">Finalised invoice</option><option value="none">No document yet</option></select></label><form id="standalone" hidden><label>Job title<input id="standalone-title" required minlength="3" maxlength="180"></label><label><input type="checkbox" id="standalone-internal"> Internal work (no customer)</label><label>Customer search<input id="standalone-query" maxlength="200"></label><button id="standalone-find" type="button">Find customer</button><label>Customer<select id="standalone-customer"><option value="">Choose customer</option></select></label><button type="submit" id="standalone-submit" class="primary">Create standalone job</button></form></div><div class="row"><h2 id="source-heading">Choose a finalised quote</h2><button id="close-sources" type="button">Close</button></div><p id="create-mode" class="mode"></p><p id="source-hint">Opening an existing job does not create another.</p><form id="source-search"><label>Document number, customer or title<input id="source-query" maxlength="200"></label><button type="submit">Search documents</button></form><div id="document-choices"><div class="table-wrap"><table><thead><tr><th>Document</th><th>Customer / title</th><th>Action</th></tr></thead><tbody id="source-rows"></tbody></table></div><p id="source-info"></p><div class="actions"><button id="source-prev">Previous</button><button id="source-next">Next</button></div></div></section>
 <section id="editor" class="card" hidden><div class="row"><div><p id="job-mode" class="mode"></p><h2 id="job-number"></h2></div><button id="close-job" type="button">Close job</button></div><p id="job-title" class="break"></p><p id="source-info-detail" class="muted"></p><div class="table-wrap"><table><thead><tr><th>Work items</th><th>Quantity</th><th>Unit</th></tr></thead><tbody id="job-lines"></tbody></table></div>
 <p><a id="artwork-link" hidden>Artwork files &amp; version approval</a></p><p id="repeat-note" class="muted" hidden></p><button type="button" id="repeat-job" hidden>Start repeat order</button>
@@ -55,4 +104,4 @@
 <p class="muted">Pickup reminders are separate from payment reminders. Test jobs never send email.</p></section>
 <section id="workflow-panel" hidden aria-label="Production workflow"><h3 id="workflow-heading">Production workflow</h3><p id="workflow-stage"></p><p class="muted">Review the full job before passing final quality check. This workflow does not send customer messages.</p><form id="workflow-step"><label>Next action<select id="workflow-action"></select></label><label id="workflow-value-label" hidden>Choose details<select id="workflow-value"></select></label><label>Reference or handover note<input id="workflow-reason" required minlength="3" maxlength="450"></label><label><input id="workflow-confirm" type="checkbox" required> I checked the saved job and confirm this action.</label><button id="workflow-submit" class="primary" type="submit">Save workflow action</button></form><button type="button" hidden id="refresh-invoice">Refresh from amended invoice</button><details id="workflow-attach" hidden><summary>Attach quote or invoice to this job</summary><form id="workflow-attach-form"><label>Document type<select id="attach-kind"><option value="quote">Quote</option><option value="invoice">Invoice</option></select></label><label>Document number, customer or title<input id="attach-query" maxlength="200"></label><button id="attach-find" type="button">Find document</button><label>Finalised document<select id="attach-document" required></select></label><label>Reason<input id="attach-reason" required minlength="3" maxlength="450"></label><button class="primary" type="submit">Attach to this job</button></form></details></section><form id="move-form"><h3>Update production stage</h3><div class="grid"><label>Next stage<select id="next-stage"></select></label><label>Reason / handover note<input id="move-reason" minlength="3" maxlength="500" required placeholder="What changed or was completed?"></label></div><label><input id="move-confirm" type="checkbox" required> I have checked this saved job and want to apply this stage change.</label><button id="move-job" type="submit" class="primary">Save stage change</button></form>
 <p id="edit-status" class="status" role="status" tabindex="-1" aria-live="polite"></p><details><summary>Change history</summary><ol id="history"></ol></details></section>
-</div><footer>Jobs & artwork 104 · Saved jobs are included in the workspace records backup.</footer></main><script src="/jobs.js?v=requests-185" defer></script></body></html>
+</div><footer>Jobs & artwork 104 · Saved jobs are included in the workspace records backup.</footer></main><script src="/jobs.js?v=board-186" defer></script></body></html>
