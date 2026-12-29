@@ -304,6 +304,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_mockups(app,provider,session,crm_enabled,ROOT,Failure)
     from client_catalogue_api import install as install_catalogues
     install_catalogues(app,provider,session,crm_enabled,ROOT,Failure)
+    from studio_api import install as install_studio
+    install_studio(app,provider,session,crm_enabled,ROOT,Failure)
     from artwork_api import install as install_artwork
     install_artwork(app,provider,session,crm_enabled,ROOT,Failure)
     from jobs_api import install as install_jobs
@@ -323,6 +325,8 @@ def create_app(provider=None,origin=None,digest=None,crm_enabled=None,*,enforce_
     install_invoices(app,provider,session,crm_enabled,ROOT,Failure)
     from payment_api import install as install_payments
     install_payments(app,provider,session,crm_enabled,ROOT,Failure)
+    from customer_accounts_api import install as install_customer_accounts
+    install_customer_accounts(app,provider,session,crm_enabled,ROOT,Failure)
     from adjustment_api import install as install_adjustments
     install_adjustments(app,provider,session,crm_enabled,ROOT,Failure)
     from statement_api import install as install_statements

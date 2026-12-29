@@ -12,6 +12,7 @@ def printable(state,ident=None):
     if d['book']:out+='<p>Opening balance date: '+h(d['book']['as_of'])+' · Review: '+h(d['book']['review_note'])+'</p>'
     for r in rows:
         out+='<h2>ShopVox '+h(r['number'])+' · '+h(r['customer_name'])+'</h2><p>Original total '+money(r['total_cents'])+' · Historical paid '+money(r['paid_cents'])+' · Historical credits '+money(r['credit_cents'])+'<br>Imported balance '+money(r['opening_cents'])+' · Subsequent payments '+money(r['subsequent_paid_cents'])+' · Subsequent credits '+money(r['subsequent_credit_cents'])+' · Remaining '+money(r['remaining_cents'])+'</p><table><thead><tr><th>Date</th><th>Record</th><th>Reference / reason</th><th>Amount</th><th>Status</th></tr></thead><tbody>'
+        if r.get('imported_on'):out+='<tr><td>'+h(r['imported_on'])+'</td><td colspan="4">Separate ShopVox import</td></tr>'
         for e in r['activity']:
             out+='<tr'+(' class="reversed"' if e['reversed'] else '')+'><td>'+h(e['effective_date'])+'</td><td>'+h(e['kind'].capitalize())+'<br>'+h(e['id'])+'</td><td>'+h(e['reference'])+'<br>'+h(e['reason'])+'</td><td>'+money(e['amount_cents'])+'</td><td>'+('Reversed' if e['reversed'] else 'Recorded')+'</td></tr>'
         out+='</tbody></table>'

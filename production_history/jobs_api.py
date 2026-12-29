@@ -1,7 +1,7 @@
 """Private job routes. SQL repeats access, approval, deposit and version checks."""
 import base64, hashlib, io, re
 from flask import request,jsonify,send_file
-from staff_access import allowed
+from staff_access import allowed, can
 from workspace_codec import parse
 from intake_file_rules import valid as valid_live_attachment
 
@@ -180,3 +180,42 @@ def install(app,provider,session,enabled,root,failure):
             raise
         intake_verify(saved,f)
         return intake_json(intake_rpc({'op':'store',**key},rec,me,object_store=True))
+
+    @app.post('/api/jobs/workflow')
+    def workflow_162():
+        rec, me = session()
+        if not enabled:
+            raise failure('CUSTOMERS_NOT_ENABLED', 409)
+        request.max_content_length = 8000
+        body = request.get_json()
+        if not isinstance(body, dict):
+            raise failure('INVALID_REQUEST', 400)
+        op = body.get('op')
+        if op not in ('capabilities', 'sources', 'create', 'attach', 'advance', 'approve_start', 'approve_early', 'reopen', 'mine', 'profit', 'costs', 'save_costs', 'material', 'materials','refresh_invoice','cost_archive'):
+            raise failure('INVALID_REQUEST', 400)
+        def workflow_access(user):
+            if not allowed(user,'jobs',{'op':'get'}):
+                return False
+            if op in ('refresh_invoice','cost_archive','costs','profit','save_costs','approve_early','reopen'):
+                return user.get('role')=='admin'
+            if op=='materials':return can(user,'inventory.view')
+            if op=='material':return all(can(user,x) for x in ('inventory.view','inventory.issue','jobs.progress'))
+            if op=='create' and not can(user,'jobs.create'):return False
+            if op=='attach' and not can(user,'jobs.edit'):return False
+            if op in ('create','attach','sources'):
+                cap={'invoice':'invoices.view','quote':'quotes.view','customer':'customers.view'}.get(str(body.get('kind')))
+                if cap and not can(user,cap):return False
+                if body.get('customer_id') and not can(user,'customers.view'):return False
+            return True
+        if not workflow_access(me):
+            raise failure('ACCESS_DENIED', 403)
+        result = parse(provider.call('/rest/v1/rpc/custom_u_production_workflow_162', rec['token'],
+                                     {'p': body}, limit=2*1024*1024))
+        if not isinstance(result, dict):
+            raise failure('INVALID_PROVIDER_RESPONSE')
+        if result.get('error'):
+            code = result['error']
+            raise failure(code, 403 if code == 'ACCESS_DENIED' else 409)
+        if not workflow_access(provider.access(rec['token'])):
+            raise failure('ACCESS_DENIED', 403)
+        return jsonify(result)

@@ -1,0 +1,67 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Custom U · Customer accounts</title>
+<style>
+[hidden]{display:none!important}body{margin:0;background:#f5f6f9;color:#20242a;font:15px/1.5 system-ui}main{padding:24px;max-width:1440px;margin:auto}
+h1,h2,h3{line-height:1.25;margin:0 0 .7em}h2{font-size:20px}h3{font-size:16px}
+.bar,.actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}.bar{justify-content:space-between}
+.card,.metrics>div{background:white;border:1px solid #e3e7ed;border-radius:12px;padding:20px;margin:16px 0;min-width:0}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:12px;margin-top:14px}
+.metrics>div{margin:0}.metrics strong{display:block;font-size:1.45rem;overflow-wrap:anywhere}
+small,.muted,.metrics span,label{color:#505c6a;font-size:14px}label{font-weight:550}
+input,button,select{font:inherit;color:inherit;padding:10px 13px;background:white;border:1px solid #b2bcc7;border-radius:7px;max-width:100%}
+button,a{cursor:pointer;font-weight:600;color:#a91626}button:disabled{cursor:default;opacity:.5}
+button.primary{background:#b72030;color:white;border-color:#b72030}a{text-underline-offset:3px}
+.table{overflow:auto}table{width:100%;border-collapse:collapse}td,th{padding:11px;text-align:left;border-bottom:1px solid #e7eaee}
+td{vertical-align:middle}th{background:#f7f8fa;color:#505c6a;font-size:13px}
+.num{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}.attention{color:#a91626;font-weight:600}
+#search{flex:1 1 20em;min-width:0}#query{flex:1 1 15em;min-width:0}#message:empty,#notice:empty{display:none}
+#message,#notice,#test{padding:14px;background:#fff3d8;border-radius:9px;margin:14px 0}
+#notice a{margin-left:10px}summary{cursor:pointer;font-weight:650;padding:5px 0}
+#split summary{color:#a91626}#split[open] summary{margin-bottom:12px}#transfer label>input:not([type=checkbox]){display:block;margin-top:5px;width:100%}
+#transfer .actions label{flex:1 1 150px}#transfer td input{width:8.5em;text-align:right}fieldset{border:0;padding:0;margin:0;min-width:0}
+#remainder{font-weight:600}#transfer .table{margin-block:16px}#transfer p:last-of-type{margin-bottom:16px}
+@media(max-width:650px){main{padding:14px}#workspace .card,.metrics>div{padding:14px}td,th{padding:9px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}.metrics strong{font-size:18px}}
+</style></head>
+<body><main>
+<header class="bar"><h1>Customer accounts</h1><nav><a href="/">Workspace / sign in</a></nav></header>
+<div id="message" role="alert">Checking access…</div>
+<section id="workspace" hidden>
+<header class="bar"><button id="logout" type="button">Sign out</button></header>
+<div class="bar">
+ <div class="actions"><label for="mode">Ledger</label><select id="mode"><option value="live">LIVE</option><option value="test">TEST</option></select><button id="reload">Refresh</button></div>
+ <div class="actions"><a href="/jobs?mode=live&amp;mine=1" id="work" hidden>My work</a><a href="/jobs?mode=live&amp;report=1" id="report" hidden>Production report</a><a href="/statements" id="statements" hidden>Statements</a></div>
+</div>
+<p id="test" hidden>Practice only. Test records are separate from live accounts.</p>
+<p id="scope" class="muted"></p>
+<div id="notice" role="status"></div>
+<section id="index">
+ <div id="stats" class="metrics"></div>
+ <div id="alerts"></div>
+ <section class="card">
+  <div class="bar"><h2>Accounts</h2><form id="search" class="actions">
+   <input id="query" type="search" maxlength="130" placeholder="Customer, invoice number or title" aria-label="Customer, invoice number or title"><button>Search</button></form></div>
+  <div id="rows"></div>
+  <div class="bar"><p id="count" class="muted"></p><div class="actions"><button id="prev">Previous</button><button id="next">Next</button></div></div>
+ </section>
+</section>
+<section id="detail" hidden>
+ <section class="card"><div class="bar"><h2 id="customer"></h2><button id="back">All accounts</button></div>
+ <div class="muted" id="contact"></div><div class="metrics" id="summary"></div></section>
+ <details id="split" class="card" hidden><summary>Split one bank transfer</summary>
+  <form id="transfer"><fieldset id="fields">
+   <p>Apply one received transfer to 2–30 invoices for this customer. Leave unused amounts blank. One combined receipt will be available to print or save as PDF. No email will be sent.</p>
+   <div class="actions"><label>Total received (B$)<input id="amount" inputmode="decimal" required maxlength="13" placeholder="0.00"></label>
+   <label>Payment date<input id="date" type="date" min="2000-01-01" required></label>
+   <label>Unique bank reference<input id="reference" maxlength="120" autocomplete="off" required></label></div>
+   <div id="allocations"></div>
+   <p id="remainder" aria-live="polite"></p><label><input id="confirm" type="checkbox" required> <span id="confirmation"></span></label>
+   <p class="muted">Only enter the transaction reference. Keep bank account details private.</p>
+   <button id="post" class="primary" disabled>Record transfer</button>
+  </fieldset></form>
+ </details>
+ <div id="sections"></div>
+</section>
+</section></main>
+<script src="/customer-accounts.js"></script>
+</body></html>
