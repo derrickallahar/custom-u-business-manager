@@ -31,7 +31,9 @@ function lessonBody(value){
 }
 function courseLink(id){return '/hr/training/'+encodeURIComponent(id);}
 async function sendPending(){const item=pending;if(!item)return;let r;try{r=await api('/api/training/action',item.payload);}catch(e){if(!e.uncertain)pending=null;if(e.code==='TRAINING_RETAKE_LOCKED'&&current){dirty=false;await getCourse(current.course.id);renderCourse();}throw e;}
- pending=null;dirty=false;await item.success(r);
+ pending=null;dirty=false;
+ if(['submit','archive','assign'].includes(item.payload.op))window.dispatchEvent(new CustomEvent('cu-training-changed'));
+ await item.success(r);
 }
 async function act(payload,success){if(pending)return;pending={payload:{...payload,request_id:crypto.randomUUID()},success};controls();await sendPending();}
 $('retry-action').onclick=()=>run(sendPending);
@@ -45,9 +47,10 @@ function renderList(){const out=$('content');out.replaceChildren();const head=ca
    button('Dismiss reminder',async()=>{await act({op:'ack_retake',id:item.course_id,notice_id:item.notice_id},async()=>{state=await api('/api/training?op=list');renderList();});}));
   out.append(notice);
  }
- const courses=state.courses;if(!courses.length)out.append(node('p','No published training is available yet.','card empty'));
+ const priority=c=>c.assigned&&c.status==='published'&&!c.progress?.completed_at;
+ const courses=[...state.courses].sort((a,b)=>Number(priority(b))-Number(priority(a))||(priority(a)?(a.due_date||'9999').localeCompare(b.due_date||'9999'):0));if(!courses.length)out.append(node('p','No published training is available yet.','card empty'));
  const grid=node('div',undefined,'grid');for(const c of courses){const box=card(c.title);box.append(badge('Edition '+c.edition),node('p',c.summary),node('p',`${c.estimated_minutes} minutes · ${c.lesson_count} lessons · ${c.question_count} questions · Pass ${c.pass_percent}%`),node('p',statusOf(c.progress)+(c.progress?.best_score!==null&&c.progress?.best_score!==undefined?' · Best score '+c.progress.best_score+'%':'')));
-  if(c.assigned&&c.status==='published')box.append(node('p','Assigned to you'+(c.due_date?' · Due '+c.due_date:''),'notice'));
+  if(priority(c))box.append(node('p','Assigned to you'+(c.due_date?' · Due '+c.due_date:''),'notice'));
   if(c.status!=='published')box.append(badge(c.status==='draft'?'Draft · managers only':'Archived'));
   box.append(link(c.status==='draft'?'Review draft':c.progress?.completed_at?'Review course':'Open course',courseLink(c.id)));grid.append(box);
  }out.append(grid);

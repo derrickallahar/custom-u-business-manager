@@ -13,6 +13,7 @@ def install(app, root):
         'workspace-shell.js': ('workspace-shell.js', 'text/javascript'),
         'workspace-clock.js': ('workspace-clock.js', 'text/javascript'),
         'admin-notifications.js': ('admin-notifications.js', 'text/javascript'),
+        'training-reminders.js': ('training-reminders.js','text/javascript'),
         'workspace-alerts.js': ('workspace-alerts.js', 'text/javascript'),
         'workspace-alerts.css': ('workspace-alerts.css', 'text/css'),
         'team-chat.js': ('team-chat.js', 'text/javascript'),
@@ -48,6 +49,7 @@ def install(app, root):
                          '<script src="/workspace-assets/team-chat.js?v=116.1" defer></script>'
                          '<link rel="stylesheet" href="/workspace-assets/workspace-alerts.css?v=175">'
                          '<script src="/workspace-assets/workspace-alerts.js?v=159" defer></script>'
+                         '<script src="/workspace-assets/training-reminders.js?v=180" defer></script>'
                          '<script src="/team-notifications.js?v=150" defer></script>'
                          '<script src="/quote-response-alerts.js?v=139" defer></script>'
                          '<script src="/proof-response-alerts.js?v=139" defer></script>')

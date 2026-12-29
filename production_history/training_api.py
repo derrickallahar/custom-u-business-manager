@@ -8,6 +8,20 @@ READ = {'list', 'get', 'report', 'review_attempt'}
 WRITE = {'save', 'publish', 'archive', 'assign', 'read', 'submit', 'ack_retake'}
 
 def install(app, provider, session, enabled, root, failure):
+    from training_reminders import start
+    start(app, provider, enabled)
+
+    @app.get('/api/training/reminders')
+    def my_training_reminders():
+        rec, me = session()
+        if not enabled: raise failure('CUSTOMERS_NOT_ENABLED',409)
+        result = parse(provider.call('/rest/v1/rpc/custom_u_my_training_reminders_180', rec['token'], {}, limit=500000))
+        if not isinstance(result,dict) or not me.get('user_id') or result.get('user_id')!=me['user_id']:
+            raise failure('ACCESS_DENIED',403)
+        response=jsonify(result)
+        response.headers['Cache-Control']='private, no-store'
+        return response
+
     def rpc(payload, limit=8*1024*1024):
         rec, me = session()
         if not enabled: raise failure('CUSTOMERS_NOT_ENABLED',409)
