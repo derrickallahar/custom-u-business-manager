@@ -5,6 +5,7 @@ const base=fs.readFileSync('production_history/static/intake_requests.html','utf
 const p=new JSDOM(base,{url:'https://fixture.invalid/jobs/requests',runScripts:'outside-only'}),w=p.window,df=w.document,id='16600000-0000-4000-8000-000000000004';let record;
 const res=(status,x)=>({ok:status===200,status,json:async()=>x});
 w.fetch=async(url,opt)=>{
+ if(url.startsWith('/api/jobs/requests')){const u=new URL(url,w.location.href);assert.equal(u.searchParams.get('mode'),'test');url=u.pathname;}
  if(url==='/api/session')return res(200,{me:{user_id:id,role:'admin',email:'fixture@example.invalid'}});
  if(url==='/api/jobs/requests'&&opt.method==='GET')return res(200,{own_create:true,graphic_create:true,editor:true,staff:[{id,label:'Fixture operator'}],data:record?[{...record,...record.details}]:[]});
  if(url.endsWith('/attachments')&&opt.method==='GET')return res(200,{can_add:true,items:[]});
@@ -28,8 +29,8 @@ const x=df.querySelector('#intake-form');
 assert.ok(x.elements.budget);assert.ok(x.querySelector('input[value="design"]'));assert.ok(!x.querySelector('input[value="printing"]'));
 x.elements.title.value='<img src=x> Graphic';x.elements.client.value='Fictional client';x.elements.due_date.value='2026-12-12';x.elements.description.value='Two concepts';x.elements.budget.value='125';x.querySelector('input[value="design"]').checked=true;
 x.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
-await wait(()=>btn('Submit request'));assert.equal(record.kind,'graphic_request');assert.equal(record.details.budget,'125');
-await wait(()=>btn('Open graphic request 1'));btn('Submit request').click();
+await wait(()=>record&&btn('Open graphic request 1'));assert.equal(record.kind,'graphic_request');assert.equal(record.details.budget,'125');
+btn('Submit request').click();
 await wait(()=>df.querySelector('#detail').textContent.includes('Submitted'));
 assert.match(df.querySelector('#detail').textContent,/Fixture operator|Unassigned/);
 assert.equal(df.querySelector('#detail img'),null);

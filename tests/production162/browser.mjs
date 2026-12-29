@@ -8,7 +8,9 @@ const dir='production_history/static/';
 const html=fs.readFileSync(dir+'jobs.html','utf8').replace('</head>','<script src="/new-page.js" defer></script></head>');
 try{
  const p=await browser.newPage({viewport:{width:380,height:690}});p.setDefaultTimeout(4500);
- let errors=[],role='admin',created=null,source=null;
+ let errors=[],role='admin',created=null,source=null,requestMode=null,unavailable=false;
+ const assigned={kind:'graphic_request',title:'Flyer <img src=x>',client:'Sample studio',priority:'urgent',
+  due_date:'2030-08-06',serial:420,status:'submitted',id:'00000000-1111-4111-a123-222222222222'};
  p.on('pageerror',e=>errors.push(String(e)));p.on('dialog',d=>d.accept());
  await p.route('**/*',route=>{
   const request=route.request(),path=new URL(request.url()).pathname,body=request.postDataJSON()||{};
@@ -27,6 +29,12 @@ try{
    case 'mine':return json({total:1,counts:{planning:1},data:[sample]});
    }
   }
+  if(path==='/api/jobs/requests/mine'){
+   requestMode=new URL(request.url()).searchParams.get('mode');
+   if(request.method()!=='GET')errors.push('Unexpected request write');
+   if(unavailable)return route.fulfill({status:503,json:{}});
+   return json(requestMode==='live'?{data:[assigned],total:1}:{data:[],total:0});
+  }
   if(path==='/api/jobs')return json({total:1,counts:{planning:1},data:[sample]});
   if(path.endsWith('/pickup'))return json({pickup:null,preview_only:true});
   if(path==='/api/jobs/'+sample.id)return json({data:sample,history:[],gate:{code:'FINALISED_QUOTE_REQUIRED'}});
@@ -43,11 +51,30 @@ try{
  await p.locator('#board table').waitFor();
  assert.match(await p.locator('#board').innerText(),/B\$33\.00/);
  role='staff';
+ assert.equal(requestMode,null);
  await p.goto('https://example.invalid/jobs?mode=live&mine=1');
+ const requests=p.locator('#mine-requests');
+ await requests.locator('a').waitFor();
+ assert.equal(requestMode,'live');
+ assert.equal(await requests.locator('a').getAttribute('href'),'/jobs/requests?mode=live&id='+assigned.id);
+ assert.equal(await requests.locator('img').count(),0);
+ assert.match(await requests.innerText(),/Graphic request #420.*Flyer <img src=x>.*Urgent.*Submitted/s);
+ await p.selectOption('#mode','test');
+ await requests.getByText('No open requests assigned to you.').waitFor();
+ assert.equal(requestMode,'test');
+ assert.equal(await requests.locator('a').count(),0);
+ assert.equal(await p.locator('#requests-link').getAttribute('href'),'/jobs/requests?mode=test');
+ unavailable=true;
+ await p.selectOption('#mode','live');
+ await requests.getByText(/Could not load assigned requests/).waitFor();
+ assert.equal(await p.locator('#mine-board a').count(),1);
+ unavailable=false;
+ await p.locator('#filters button').click();
+ await requests.locator('a').waitFor();
  await p.locator('#mine-board a').waitFor();assert.match(await p.locator('#mine-board').innerText(),/Choose artwork source/);
  assert.equal(await p.locator('#job-lane [value=profit]').count(),0);
  await p.locator('#mine-board a').click();await p.locator('#workflow-panel').waitFor();
  assert.equal(await p.locator('#job-cost-panel').isVisible(),false);assert.equal(await p.locator('#material-panel').isVisible(),false);
  assert.deepEqual(errors,[]);
- console.log('PASS: mobile jobs, finalised invoice, separate installation lines, cost report, My Work and staff restrictions.');
+ console.log('PASS: mobile jobs, finalised invoice, separate installation lines, cost report, My Work requests, mode isolation, retry and staff restrictions.');
 }finally{await browser.close()}

@@ -9,6 +9,7 @@ for(const [route,kind] of [['New production work order','work_order'],['New grap
  const wait=async f=>{for(let i=0;i<100;i++){if(f())return;await new Promise(r=>setTimeout(r,10));}throw Error(d.querySelector('#status').textContent);};
  const reply=(status,body)=>({status,ok:status===200,json:async()=>body});
  w.fetch=async(url,opt)=>{
+  if(url.startsWith('/api/jobs/requests')){const u=new URL(url,w.location.href);assert.equal(u.searchParams.get('mode'),'test');url=u.pathname;}
   if(url==='/api/session')return reply(200,{me:{user_id:uid,role:'admin'}});
   if(url==='/api/jobs/requests'&&opt.method==='GET')return reply(200,{own_create:true,graphic_create:true,editor:true,staff:[],data:record?[{...record,...record.details}]:[]});
   if(url==='/api/jobs/requests'&&opt.method==='POST'){
@@ -18,10 +19,13 @@ for(const [route,kind] of [['New production work order','work_order'],['New grap
    assert.ok(record);assert.ok(url.includes(record.id));
    if(opt.method==='GET')return reply(200,{can_add:true,items:files});
    attachmentPosts++;
-   if(opt.body instanceof w.FormData){
-    const f=opt.body.get('file'),id=opt.body.get('attachment_id');if(f.name==='Sample.pdf'){if(!retryId){retryId=id;return reply(503,{error:'TEMPORARY'});}assert.equal(id,retryId);}
-    files.push({id,kind:'file',name:f.name,size:f.size});
-   }else{const p=JSON.parse(opt.body);files.push({id:p.attachment_id,kind:'link',name:p.name,url:p.url});}
+   assert.equal(opt.headers['Content-Type'],'application/json');const p=JSON.parse(opt.body);
+   if(p.content){
+    const bytes=Buffer.from(p.content,'base64'),id=p.attachment_id;
+    assert.equal(bytes.toString(),'SAMPLE');
+    if(p.name==='Sample.pdf'){if(!retryId){retryId=id;return reply(503,{error:'TEMPORARY'});}assert.equal(id,retryId);}
+    files.push({id,kind:'file',name:p.name,size:bytes.length});
+   }else files.push({id:p.attachment_id,kind:'link',name:p.name,url:p.url});
    return reply(200,{saved:true});
   }
   throw Error(url);

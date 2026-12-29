@@ -41,12 +41,20 @@ with app.test_client() as c:
     assert post('unknown').status_code==400
     assert post('sources',kind='invoice').status_code==403
     assert not provider.calls
+    assert c.get('/api/jobs/requests/mine?mode=invalid').status_code==400
+    for mode in ('live','test'):
+        res=c.get('/api/jobs/requests/mine?mode='+mode+'&assignee=ignored')
+        assert res.status_code==200 and res.cache_control.no_store
+        assert provider.calls[-1]==('/rest/v1/rpc/custom_u_intake_166',{'payload':{'op':'mine','mode':mode}})
+    assert c.post('/api/jobs/requests',json={'op':'mine'}).status_code==400
     assert post('capabilities').json['live_enabled'] and post('mine').status_code==200
     provider.me['permissions'].update({'jobs.create':True,'invoices.view':True})
     assert post('create',kind='invoice').status_code==200
     assert post('create',kind='quote').status_code==403
     provider.revoke=True
+    assert c.get('/api/jobs/requests/mine?mode=live').status_code==403
     assert post('mine').status_code==403
     provider.me=None
+    assert c.get('/api/jobs/requests/mine?mode=live').status_code==401
     assert post('capabilities').status_code==401
 print('PASS: jobs, requests, signed-out, permissions and session refresh.')

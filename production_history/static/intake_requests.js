@@ -11,14 +11,16 @@ const types={work_order:{printing:'Printing',weeding:'Weeding',lamination:'Lamin
 const provided={copy:'Text/copy',artwork:'Graphic elements',photography:'Photography',samples:'Materials or references'};
 const errors={LIVE_INTAKE_DISABLED:'Live Work Orders are not enabled. Use the TEST queue with fictional information.',PRIVATE_STORAGE_REQUIRED:'The request file store is not available. Ask your administrator before uploading.',INVALID_ATTACHMENT_CONTENT:'This file does not match a supported format. Re-export it or use a permissioned link.',FILE_INTEGRITY_FAILED:'The saved file could not be verified. Retry the same attachment.',LIVE_JOB_REQUIRED:'Choose an existing LIVE job, not a TEST job.',CLIENT_MATCH_UNVERIFIED:'The live job’s customer could not be matched to a unique customer record. Ask the office to verify the client before linking.',EVENT_DETAILS_REQUIRED:'Enter the event location, date and start time before submitting.',EVENT_TEAMS_REQUIRED:'Record dispatch and breakdown leads and a packing list before accepting the event.',INVALID_ATTACHMENT:'Use a supported document or image, or a valid HTTPS link.',ATTACHMENT_TOO_LARGE:'Choose a non-empty supported file up to 5 MiB.',ATTACHMENT_LIMIT:'The request already has 12 attachments or links.',ATTACHMENT_EXISTS:'This attachment may have saved already. Reopen the request to check.',INTAKE_INCOMPLETE:'Enter the client or internal project, description, requested due date and at least one service before submitting.',ACCESS_DENIED:'Your account does not have access to this action.',NOT_FOUND:'This request is unavailable to your account.',VERSION_CONFLICT:'This request changed. Reopen it to review the latest version; copy your current entries first.',INVALID_REQUEST:'Check the form values and try again.',REQUEST_CLOSED:'This request is closed.',STAFF_NOT_AVAILABLE:'Select an active account.',TEST_JOB_REQUIRED:'Enter an existing TEST job number, not a LIVE job.',CLIENT_MISMATCH:'This job belongs to a different client. Check the job and the client field.',JOB_LINK_LOCKED:'This request already has a job link. Ask an administrator to review it.',INVALID_TRANSITION:'This action is not available in the current status.',REASON_REQUIRED:'Enter a short note of at least three characters.'};
 let me,queue,current,busy=false,dirty=false,filter='',pendingAttachments=[];
-function say(s,error=false){$('status').textContent=s;$('status').classList.toggle('error',error);}
+function say(s,error=false){
+ for(const el of [$('status'),$('request-feedback')])if(el){el.textContent=s;el.classList.toggle('error',error);}
+}
 async function api(url,body){
  let response;
  try {response=await fetch(url.startsWith('/api/jobs/requests')?modeURL(url):url,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,credentials:'same-origin',cache:'no-store'});}
  catch {throw Error('Could not confirm the request. Reopen the queue before retrying.');}
  if(response.status===401){$('workspace').hidden=true;$('detail').replaceChildren();throw Error('Sign in to Business Manager to continue.');}
  let r;try{r=await response.json();}catch{throw Error('Unexpected response. The last operation was not confirmed.');}
- if(!response.ok||r.error)throw Error(errors[r.error]||'The test intake is not available. Check deployment with your administrator.');
+ if(!response.ok||r.error)throw Error(errors[r.error]||'The request could not be confirmed. Check the queue before retrying.');
  return r;
 }
 async function run(f){if(busy)return;busy=true;try{await f();}catch(e){say(e.message,true);}finally{busy=false;}}
@@ -35,7 +37,7 @@ function drawQueue(){
  const list=queue.data.filter(x=>!filter||x.kind===filter||x.status===filter);
  if(!list.length)root.append(n('p','No requests match this view.','muted'));
  for(const x of list){const tile=n('div',undefined,'row spread tile');const text=n('div');
-  text.append(n('strong',names[x.kind]+' '+x.serial+' · '+x.title),n('div',x.client+' · '+states[x.status]+' · '+x.priority+(x.due_date?' · requested '+x.due_date:''),'muted'));
+  text.append(n('strong',names[x.kind]+' '+x.serial+' · '+x.title),n('div',x.client+' · '+states[x.status]+(x.assignee?' · Owner: '+staff(x.assignee):'')+' · '+x.priority+(x.due_date?' · requested '+x.due_date:''),'muted'));
   tile.append(text,button('Open '+names[x.kind].toLowerCase()+' '+x.serial,async()=>{if(!leave())return;await open(x.id);}));root.append(tile);}
 }
 function newDetails(){return {title:'',client:'',contact:'',phone:'',email:'',department:'',priority:'normal',due_date:'',description:'',purpose:'',audience:'',materials:'',existing_input:'unknown',provided:[],services:[],reviewers:'',final_approver:'',notes:'',file_reference:'',finish_specs:'',budget:'',checklist:'',event_location:'',event_date:'',event_start:'',event_end:'',dispatch_lead:'',breakdown_lead:''};}
@@ -47,11 +49,108 @@ async function refresh(){queue=await api('/api/jobs/requests');drawQueue();}
 async function open(id){current=await api('/api/jobs/requests/'+encodeURIComponent(id));dirty=false;pendingAttachments=[];render(true);}
 async function saveAction(op,more={}){
  const r=current.data;current=await api('/api/jobs/requests',{op,id:r.id,version:r.version,...more});dirty=false;
- if(op==='save'&&pendingAttachments.length)await flushPending(current.data.id);
  render(false);
- if(pendingAttachments.length)say('Draft saved. Some attachments are still pending. Retry or remove them before submitting.',true);
- else say('Saved. '+states[current.data.status]+'.');
+ say('Saved. '+states[current.data.status]+'.');
+ await refreshAfterSave();
+}
+async function refreshAfterSave(){
  try{await refresh();}catch{say('The request saved. Reload the page to refresh the queue.',true);}
+}
+function formData(f){
+ const values=new FormData(f),data=newDetails();
+ for(const k of Object.keys(data))data[k]=Array.isArray(data[k])?values.getAll(k):String(values.get(k)||'').trim();
+ return data;
+}
+function missingFields(kind,d){
+ const fields=[['title','Request title'],['client','Client or internal project name'],['due_date','Date needed']];
+ if(kind==='event_order')fields.push(['event_location','Event venue and address'],['event_date','Event date'],['event_start','Start time']);
+ fields.push(['description','Request description'],['services','At least one service']);
+ return fields.filter(([key])=>!d[key].length);
+}
+function updateHint(){
+ const hint=$('submit-hint');
+ if(!hint)return;
+ const missing=missingFields(current.data.kind,formData($('intake-form')));
+ hint.classList.toggle('error',!!missing.length);
+ hint.textContent=missing.length?'Needed to submit: '+missing.map(x=>x[1]).join(', ')+'.':'Submit request saves your changes and sends the request to the queue.';
+}
+function clearWarning(f){
+ const field=f.querySelector('[aria-describedby="field-warning"]');
+ if(field){field.removeAttribute('aria-invalid');field.removeAttribute('aria-describedby');}
+ $('field-warning')?.remove();
+}
+function warnField(f,key,message){
+ clearWarning(f);
+ const el=f.querySelector('[name="'+key+'"]');
+ say(message,true);
+ const note=n('small',key==='services'?'Choose at least one service to submit.':key==='budget'?message:key==='title'?'Enter a request title.':'Complete this field to submit.','error');
+ note.id='field-warning';(el.closest('fieldset')||el.closest('label')).append(note);
+ el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby',note.id);
+ el.focus();el.scrollIntoView?.({block:'center'});
+}
+function looseAttachment(){
+ return [...document.querySelectorAll('#request-attachments input')].find(el=>el.type==='file'?el.files.length:el.value.trim());
+}
+async function storeForm(submit){
+ const r=current.data,f=$('intake-form'),data=formData(f);
+ const missing=missingFields(r.kind,data);
+ if(missing.length&&(submit||!data.title)){
+  warnField(f,missing[0][0],'Please complete: '+missing.map(x=>x[1]).join(', ')+'.');return;
+ }
+ if(data.budget&&!/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(data.budget)){
+  warnField(f,'budget','Enter a budget in numbers, for example 125.00, or leave it blank.');return;
+ }
+ if(!f.reportValidity()){say('Check the highlighted field before continuing.',true);return;}
+ if(!r.version&&r.queueTypedLink&&!r.queueTypedLink())return;
+ const loose=r.version&&looseAttachment();
+ if(loose){say('Attach or clear the selected files and links before continuing.',true);loose.focus();return;}
+ const assignee=$('submit-owner')?.value||'';
+ const changed=!r.version||dirty||Object.keys(data).some(k=>JSON.stringify(data[k])!==JSON.stringify(r.details[k]));
+ const controls=[...$('detail').querySelectorAll('button:enabled,input:enabled,textarea:enabled,select:enabled')];
+ for(const el of controls)el.disabled=true;
+ let saved=false;
+ try{
+  if(!submit||changed){
+   say('Saving draft…');
+   current=await api('/api/jobs/requests',{op:'save',id:r.id,version:r.version,kind:r.kind,details:data,
+    ...(!r.version&&r.source_request_id?{source_request_id:r.source_request_id}:{})});
+   dirty=false;saved=true;
+  }
+  if(pendingAttachments.length){
+   say('Saving attachments…');await flushPending(r.id);
+  }
+  if(submit&&!pendingAttachments.length){
+   say('Submitting request…');
+   current=await api('/api/jobs/requests',{op:'submit',id:r.id,version:current.data.version,...(assignee?{assignee}:{})});
+   dirty=false;render(true);
+   say('Submitted. '+(current.data.assignee?'Assigned to '+staff(current.data.assignee)+'.':'Unassigned.'));
+  }else{
+   render(false,assignee);
+   if(pendingAttachments.length)say('Draft saved. Retry or remove pending attachments before submitting.',true);
+   else say('Draft saved.'+(assignee?' The selected owner will be assigned when you submit.':''));
+  }
+  await refreshAfterSave();
+ }catch(e){
+  if(!saved)throw e;
+  render(false,assignee);
+  say('Draft saved. Submission was not confirmed. '+e.message,true);
+  await refreshAfterSave();
+ }finally{
+  for(const el of controls)el.disabled=false;
+ }
+}
+function showHandoff(container,r,editor,selection){
+ const panel=n('section');panel.id='handoff';
+ if(editor){
+  const label=n('label','Assign to (optional)'),select=n('select');select.id='submit-owner';
+  const blank=n('option',r.assignee?'Keep current owner · '+staff(r.assignee):'Leave unassigned');blank.value='';select.append(blank);
+  for(const person of queue.staff){const o=n('option',person.label);o.value=person.id;select.append(o);}
+  select.value=selection||'';
+  label.append(select);panel.append(label,n('p','The owner sees the submitted request in My Work. Reviewers and the final approver are for reference only.','muted'));
+ }else panel.append(n('p','An authorised editor can assign an owner after submission. Reviewers and the final approver are for reference only.','muted'));
+ const hint=n('p',undefined,'muted');hint.id='submit-hint';
+ const send=button('Submit request',()=>storeForm(true),true);send.setAttribute('aria-describedby','submit-hint request-feedback');
+ panel.append(hint,send);container.append(panel);updateHint();
 }
 function field(form,config,key,label,opts={}){
  const wrap=n('label',label,opts.wide?'wide':undefined);let f;
@@ -112,7 +211,7 @@ function pendingList(box){
  box.append(ol);
 }
 function renderNewAttachments(r,box){
- box.append(n('h3','Documents and links'),n('p','Add files and links now. Nothing uploads until you save the draft.','muted'));
+ box.append(n('h3','Documents and links'),n('p','Add files and links now. Nothing uploads until you save the draft or submit the request.','muted'));
  const queued=n('div');pendingList(queued);box.append(queued);
  const file=n('input');file.type='file';file.multiple=true;file.accept=acceptedFiles;file.setAttribute('aria-label','Files to attach');
  file.onchange=()=>{
@@ -167,7 +266,7 @@ async function renderAssets(r,box){
  const add=button('Attach link',async()=>{const u=safeLink(url.value.trim());if(!label.value.trim()||!u){say(errors.INVALID_ATTACHMENT,true);return;}
   await api(path,{attachment_id:crypto.randomUUID(),name:label.value.trim(),url:u});await renderAssets(r,box);say('Link attached.');
  });
- form.append(file,upload,label,url,add);box.append(form,n('p','Use fictional files only in TEST. Select multiple images, documents or short audio/video files. Up to 5 MiB per file and 12 files or links per request in TEST. Use links for bigger media. Links keep their original sharing permissions.','muted'));
+ form.append(file,upload,label,url,add);box.append(form,n('p',(isLive?'':'Use fictional files only in TEST. ')+'Select multiple images, documents or short audio/video files. Up to 5 MiB per file and 12 files or links per request. Links keep their original sharing permissions.','muted'));
 }
 function printRecord(){
  if(dirty||pendingAttachments.length){say('Save the request and any pending attachments before printing so the checklist matches the saved record.',true);return;}
@@ -197,7 +296,7 @@ function printRecord(){
  if(current.assets?.length){dest.append(n('h2','References'));for(const a of current.assets)line(a.kind==='file'?'Document':'Link label',a.name);}
  window.print();
 }
-function render(scroll){
+function render(scroll,selection=''){
  const container=$('detail'),r=current.data,d=r.details,owner=r.requester===me.user_id,assigned=r.assignee===me.user_id,editor=queue.editor===true,admin=me.role==='admin',editable=(owner||admin)&&['draft','needs_info'].includes(r.status);
  container.hidden=false;container.replaceChildren();
  const head=n('header',undefined,'row spread');head.append(n('h2',names[r.kind]+(r.serial?' '+r.serial:' · New')),n('span',states[r.status],'pill'));container.append(head);
@@ -228,8 +327,9 @@ function render(scroll){
   field(f,d,'reviewers','Reviewers (names)');field(f,d,'final_approver','Final approver (name)');
   field(f,d,'notes','Additional notes',{multi:true,wide:true});
   const b=n('button','Save draft','primary');b.type='submit';f.append(b);
-  f.oninput=()=>{dirty=true;};f.onsubmit=e=>{e.preventDefault();if(!f.reportValidity()||(!r.version&&r.queueTypedLink&&!r.queueTypedLink()))return;run(async()=>{const values=new FormData(f),data=newDetails();for(const k of Object.keys(data)) data[k]=Array.isArray(data[k])?values.getAll(k):String(values.get(k)||'').trim();await saveAction('save',{kind:r.kind,details:data,...(!r.version&&r.source_request_id?{source_request_id:r.source_request_id}:{})});});};
-  container.append(f,n('p','The request may be saved before every detail is known. Add the client/project, date needed, description and a service before submitting.','muted'));
+  f.oninput=()=>{dirty=true;clearWarning(f);updateHint();if($('request-feedback')?.classList.contains('error'))say('');};
+  f.onsubmit=e=>{e.preventDefault();run(()=>storeForm(false));};
+  container.append(f,n('p','Save a draft at any time with a request title. You can complete the remaining fields later.','muted'));
  }else{
   const body=n('div',undefined,'grid');
   const ds={title:'Title',client:'Client/project',contact:'Contact',department:'Routing department',phone:'Phone',email:'Email',priority:'Priority',due_date:'Date needed',description:'Description',purpose:'Purpose',audience:'Audience',existing_input:'Existing art/photography',file_reference:'File/sample reference',event_location:'Event venue',event_date:'Event date (Nassau)',event_start:'Start (Nassau)',event_end:'End (Nassau)',dispatch_lead:'Dispatch lead',breakdown_lead:'Breakdown lead',checklist:'Tools and materials',materials:'Materials supplied',finish_specs:'Requested specs',budget:'Budget (BSD)',reviewers:'Reviewers',final_approver:'Final approver',notes:'Notes',services:'Services',provided:'Items supplied'};
@@ -252,10 +352,11 @@ function render(scroll){
    }));container.append(group);
   }
  }
+ if(editable)showHandoff(container,r,editor,selection);
+ const feedback=n('div');feedback.id='request-feedback';feedback.setAttribute('role','status');container.append(feedback);
  if(r.version&& !['completed','cancelled'].includes(r.status)){
   const controls=n('div',undefined,'row compact');controls.id='request-actions';
   const safe=(op,data)=>async()=>{if(dirty||pendingAttachments.length){say('Save your changes and clear any pending attachments before using a request action.',true);return;}await saveAction(op,data);};
-  if((owner||admin)&&['draft','needs_info'].includes(r.status))controls.append(button('Submit request',safe('submit'),true));
   if(editor&&['submitted','needs_info','accepted'].includes(r.status)){
    const select=n('select');select.setAttribute('aria-label','Assign request owner');const blank=n('option','Choose owner');blank.value='';select.append(blank);
    for(const person of queue.staff){const o=n('option',person.label);o.value=person.id;select.append(o);}select.value=r.assignee||'';
@@ -285,5 +386,8 @@ function modeNav(){
 }
 run(async()=>{modeNav();const s=await api('/api/session');me=s.me;if(!me)throw Error('Sign in to Business Manager to continue.');$('identity').textContent=me.full_name||me.email||'';await refresh();
  if(!params.has('mode')&&queue.live_available&&location.hostname==='manager.custom-u.com'){location.replace('/jobs/requests?mode=live');return;}
- modeNav();$('workspace').hidden=false;say(mode.toUpperCase()+' intake is ready.');});
+ modeNav();$('workspace').hidden=false;say(mode.toUpperCase()+' intake is ready.');
+ const id=params.get('id');
+ if(id&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(id))await open(id);
+});
 })();

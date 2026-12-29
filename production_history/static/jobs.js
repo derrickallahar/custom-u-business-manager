@@ -43,9 +43,12 @@ function drawReport(rows){
  }
  board.append(rows.length?table:node('p','No matching jobs.'));
 }
-function drawMine(rows){
- const board=el('board'),wrap=node('div');wrap.id='mine-board';
- board.append(wrap);
+async function drawMine(rows){
+ const board=el('board'),requests=node('section',undefined,'column'),wrap=node('section',undefined,'column');
+ requests.id='mine-requests';wrap.id='mine-board';
+ requests.append(node('h3','Requests assigned to you'),node('p','Loading requests…','muted'));
+ wrap.append(node('h3','Production jobs assigned to you'));
+ board.append(requests,wrap);
  if(!rows.length)wrap.append(node('p','No open jobs assigned to you in this view. Assign jobs using your full name or work email.'));
  for(const j of rows){
   const card=node('article',undefined,'job'+(j.details.priority==='urgent'?' urgent':''));
@@ -56,6 +59,29 @@ function drawMine(rows){
    node('p',(j.details.priority==='urgent'?'Urgent · ':'')+(due?'Due '+due+(late(due)?' · Overdue':''):'No due date'),late(due)?'overdue':'muted'),
    node('strong',next[phase]||(j.gate.ready?stages[j.status]:messages[j.gate.code]||stages[j.status])));
   wrap.append(card);
+ }
+ const kinds={graphic_request:'Graphic request',work_order:'Production work order',event_order:'Event work order'};
+ const q=el('search').value.trim().toLowerCase();
+ let assigned;
+ try{
+  const result=await api('/api/jobs/requests/mine?mode='+mode());
+  assigned=result.data.filter(r=>[kinds[r.kind],'#'+r.serial,r.title,r.client,r.status,r.priority].join(' ').toLowerCase().includes(q));
+ }catch(error){
+  if(!me)throw error;
+  requests.lastChild.textContent='Could not load assigned requests. Use Search / refresh to retry.';
+  return;
+ }
+ requests.replaceChildren(node('h3','Requests assigned to you ('+assigned.length+')'));
+ if(!assigned.length)requests.append(node('p',q?'No assigned requests match this search.':'No open requests assigned to you.','muted'));
+ for(const r of assigned){
+  const card=node('article',undefined,'job'+(r.priority==='urgent'?' urgent':''));
+  const link=node('a',(kinds[r.kind]||'Request')+' #'+r.serial);
+  link.href='/jobs/requests?'+new URLSearchParams({mode:mode(),id:r.id});
+  const due=r.due_date,priority={urgent:'Urgent · ',high:'High priority · '}[r.priority]||'';
+  card.append(link,node('h3',r.client+' · '+r.title),
+   node('p',priority+(due?'Due '+due+(late(due)?' · Overdue':''):'No due date'),late(due)?'overdue':'muted'),
+   node('strong',r.status==='accepted'?'Accepted':'Submitted · Review request'));
+  requests.append(card);
  }
 }
 el('refresh-invoice').onclick=()=>run(async()=>{
@@ -275,10 +301,14 @@ function node(tag,text,className){const x=document.createElement(tag);if(text!==
 function late(d){const x=new Date(),today=[x.getFullYear(),String(x.getMonth()+1).padStart(2,'0'),String(x.getDate()).padStart(2,'0')].join('-');return d&&d<today;}
 async function list(){
  const lane=el('job-lane').value;el('cost-export').hidden=lane!=='profit'||me.role!=='admin';
+ el('requests-link').href='/jobs/requests?mode='+mode();
+ el('board').dataset.lane=lane;
+ el('board').replaceChildren();
+ el('search').placeholder=lane==='mine'?'Search jobs and assigned requests':'Search this mode';
  el('board-title').textContent={mine:'My Work',profit:'Job profitability',all:'Production board'}[lane];
  const r=lane!=='all'?await workflowApi({op:lane,q:el('search').value,status:el('stage').value,is_test:mode()==='test',page}):await api('/api/jobs?'+new URLSearchParams({mode:mode(),q:el('search').value,status:el('stage').value,page}));total=r.total;el('board').replaceChildren();el('counts').textContent=Object.entries(stages).map(([k,v])=>v+': '+(r.counts[k]||0)).join(' · ');el('page-info').textContent=`${total} ${mode().toUpperCase()} jobs · Page ${page} of ${Math.max(1,Math.ceil(total/50))}`;
  if(lane==='profit'){drawReport(r.data);return;}
- if(lane==='mine'){drawMine(r.data);return;}
+ if(lane==='mine')return drawMine(r.data);
  for(const [key,label] of Object.entries(stages)){if(el('stage').value&&el('stage').value!==key)continue;const col=node('section',undefined,'column');col.append(node('h3',label));const jobs=r.data.filter(j=>j.status===key);if(!jobs.length)col.append(node('p','No jobs on this page.','muted'));for(const j of jobs){const card=node('article',undefined,'job'+(j.details.priority==='urgent'?' urgent':''));card.append(node('span',(j.is_test?'TEST · ':'LIVE · ')+j.number,'tag'),node('p',j.source.customer_name),node('strong',j.source.title),node('p',(j.details.assigned_to||'Unassigned')+' · '+j.details.priority));const due=j.details.due_date;card.append(node('p',due?'Due '+due+(late(due)&&!['completed','cancelled'].includes(j.status)?' · Overdue':''):'No due date',late(due)&&!['completed','cancelled'].includes(j.status)?'overdue':'muted'));if(j.source.workflow_162)card.append(node('p',phases[j.source.workflow_162.phase]||j.status,'muted'));if(!j.source.workflow_162&&!j.gate.ready&&!['completed','cancelled'].includes(j.status))card.append(node('p',messages[j.gate.code]||j.gate.code,'muted'));const b=node('button','Open job');b.type='button';b.dataset.openPage='/jobs?id='+encodeURIComponent(j.id)+'&mode='+(j.is_test?'test':'live');b.onclick=()=>run(async()=>{if(leave())await open(j.id);});card.append(b);col.append(card);}el('board').append(col);}}
 async function sources(){
  const test=mode()==='test', extended=test||liveWorkflow, sel=el('source-kind');

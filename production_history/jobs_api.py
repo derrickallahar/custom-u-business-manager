@@ -112,6 +112,10 @@ def install(app,provider,session,enabled,root,failure):
     def request_intake_read():
         return intake_json(intake_rpc({'op':'list'},*intake_gate()))
 
+    @app.get('/api/jobs/requests/mine')
+    def request_intake_mine():
+        return intake_json(intake_rpc({'op':'mine'},*intake_gate()))
+
     @app.get('/api/jobs/requests/<uuid:ident>')
     def request_intake_detail(ident):
         return intake_json(intake_rpc({'op':'get','id':str(ident)},*intake_gate()))
