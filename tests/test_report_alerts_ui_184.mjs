@@ -7,7 +7,7 @@ try {
  const p=await browser.newPage({viewport:{width:360,height:640}});
  p.setDefaultTimeout(3000);
  const pending={id:'fictional',lane:'weekly',due_at:'2027-03-01T15:00:00Z',event:'soon'};
- const payload={user_id:'example',pending:[pending]};
+ const payload={enrolled:true,user_id:'example',pending:[pending]};
  let requests=0;
  await p.route('**/*',r=>{
    if (r.request().url()==='https://example.invalid/api/hr/report-alerts') {
@@ -21,6 +21,10 @@ try {
  const notice=p.locator('#cu-report-reminder');
  await emit('cu-team-status');
  await notice.waitFor();
+ const shortcuts=p.locator('#cu-kpi-link');
+ await shortcuts.waitFor();
+ assert.equal(await shortcuts.locator('a').last().getAttribute('href'),'/hr/reports?view=quarterly');
+ assert.match(await shortcuts.innerText(),/Role KPIs 85 points · Training 10 · Reports 5/);
  assert.match(await notice.innerText(),/Weekly report · Due soon · Mar 1.*10:00 AM Nassau/);
  assert.equal(await notice.locator('a').getAttribute('href'),'/hr/reports?id=fictional');
  await emit('cu-team-status');assert.equal(requests,1);
@@ -47,7 +51,10 @@ try {
  await notice.getByText(/Weekly report/).waitFor({state:'detached'});
  assert.equal(await links.count(),1);
  assert.equal(await links.first().getAttribute('href'),'/hr/reports?id=monthly-sample');
- await emit('cu-team-clear');assert.equal(await notice.count(),0);
+ await emit('cu-team-clear');assert.equal(await notice.count(),0);assert.equal(await shortcuts.count(),0);
+ payload.enrolled=false;
+ await emit('cu-team-status');await notice.waitFor();
+ assert.equal(await shortcuts.count(),0);
  await emit('cu-team-status','different');await p.waitForTimeout(100);assert.equal(await notice.count(),0);
  console.log('PASS mobile report alerts, due dates, flagged reports, submission, correction, review, logout and account changes.');
 }finally{await browser.close();}

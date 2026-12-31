@@ -12,7 +12,8 @@ const reasons={
  INVALID_TRANSITION:'This report has changed. Check its status before continuing.',
  REASON_REQUIRED:'Enter a short note explaining this change.',
  INVALID_DATE:'Check the effective date and select an eligible workday.',
- INVALID_EVIDENCE:'Use whole numbers. Successes cannot exceed eligible cases.'
+ INVALID_EVIDENCE:'Use whole numbers. Successes cannot exceed eligible cases.',
+ INVALID_CLOSE_COUNTS:'Check eligible days and weekly closes. Count all required terminals together once per assigned day.'
 };
 const phases={draft:'Pending',submitted:'Awaiting review',returned:'Correction requested',acknowledged:'Acknowledged'};
 const categories=['Mistake','Reprint','Equipment','Client change','Feedback','Delay','Other'];
@@ -32,6 +33,13 @@ const period=r=>date(r.starts)+' – '+date(r.ends);
 const cost=c=>'B$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const percent=n=>n==null?'Pending':Number(n).toLocaleString('en-US',{maximumFractionDigits:2})+'%';
 const active=r=>!r.waived&&r.state!=='acknowledged';
+const points=(value,max)=>value==null?'Pending':Number(value).toFixed(2)+' / '+max;
+const financialKeys=new Set(['cash_balance','terminal_settlement','weekly_reconciliation']);
+function countLimit(r,key){
+ if(key==='weekly_reconciliation')return cadence(r)==='weekly'?1:5;
+ if(financialKeys.has(key))return Math.floor((Date.parse(r.ends)-Date.parse(r.starts))/86400000)+1;
+ return 1000000;
+}
 function el(tag,text,cls){
  const item=document.createElement(tag);
  if(text!=null)item.textContent=text;
@@ -146,6 +154,7 @@ function badge(r){
 function setPage(id){
  const u=new URL(location.href);
  if(id)u.searchParams.set('id',id);else u.searchParams.delete('id');
+ if(!id&&tab==='Quarterly scores')u.searchParams.set('view','quarterly');else u.searchParams.delete('view');
  history.replaceState(null,'',u);
 }
 function home(focus=false){
@@ -194,6 +203,12 @@ function home(focus=false){
   'Submitted':r=>!!r.first_submitted_at,'Waived':r=>r.waived
  };
  root.append(stats(['Pending','Overdue','Awaiting review','Returned'].map(label=>({label,value:reports.filter(statuses[label]).length}))));
+ const reminder=box('reminder',box('bar',highlight('From 1 January 2027 · Role KPIs 85 points · Training 10 · Reports 5'),link('Open training','/hr/training')));
+ reminder.append(muted('Pass assigned modules by the end of the due date in Nassau. See Quarterly scores for deadlines and credit.'));
+ if(state.people.some(p=>(!person||p.employee_id===person)&&p.lane==='weekly')){
+  reminder.append(muted('Administration · Balance cash and settle all required card terminals each assigned day. Reconcile invoices and expenses at each weekly close. Each check carries 5% of role KPIs.'));
+ }
+ root.append(reminder);
  const filters=select(Object.keys(statuses),filter||'All reports');
  filters.onchange=()=>{filter=filters.value;home();};choices.append(label('Status',filters));
  const list=panel('');
@@ -245,31 +260,75 @@ function home(focus=false){
   }
  }
 }
+function trainingEvidence(section,training,periodView=false){
+ const detail=el('details',null,'breakdown');
+ detail.append(el('summary',training.items.length?
+  'Training · '+training.on_time+' on time · '+training.late+' late · '+training.missed+' missed · '+training.pending+' awaiting deadline':
+  periodView?'No training deadlines in this period':'No training deadlines this quarter'));
+ detail.append(muted(periodView?'Training comes from module records. Quarterly scores count each deadline once across reports.':
+  'Credit is automatic after the due date. Pass by the end of that day in Nassau for full credit. A late pass or unfinished module earns zero.'));
+ if(periodView&&training.items.length)detail.open=true;
+ for(const item of training.items){
+  const when='Due '+date(item.due_date)+(item.completed_at?' · Completed '+instant(item.completed_at):'');
+  const tone=['Completed early','On time'].includes(item.status)?'good':item.status==='Missed'?'bad':item.status==='Late'?'warn':'';
+  detail.append(box('bar item',box('fill',highlight(item.title),muted(when)),el('span',item.status,'pill '+tone)));
+ }
+ section.append(detail);
+}
+function deadlineEvidence(section,score){
+ const detail=el('details',null,'breakdown');
+ detail.append(el('summary','Reports · '+score.on_time+' on time · '+score.late+' late · '+score.missed+' missed'));
+ const reports=state.reports.filter(r=>r.employee_id===score.employee_id&&r.deadline_quarter===score.quarter)
+  .sort((a,b)=>a.due_at.localeCompare(b.due_at));
+ for(const r of reports){
+  const when='Due '+instant(r.due_at)+(r.first_submitted_at?' · First submitted '+instant(r.first_submitted_at):'');
+  detail.append(box('bar item',box('fill',highlight(reportName(r)+' · '+period(r)),muted(when)),
+   badge(r),muted(r.waived?'Excluded':r.credit==null?'Pending':r.credit+' / 1 credit')));
+ }
+ if(!reports.length)detail.append(muted('No report deadlines this quarter.'));
+ section.append(detail);
+}
 function scores(choices){
- const periods=[...new Set(state.scores.map(s=>s.quarter))].sort().reverse();
- if(!periods.includes(quarter))quarter=periods[0]||'';
+ const people=state.people.filter(p=>!person||p.employee_id===person);
+ const periods=[...new Set(state.scores.filter(s=>!person||s.employee_id===person).map(s=>s.quarter))].sort().reverse();
+ const now=state.today.slice(0,4)+' Q'+Math.ceil(Number(state.today.slice(5,7))/3);
+ if(!periods.includes(quarter))quarter=periods.includes(now)?now:periods[0]||'';
  const q=select(periods,quarter);
  q.onchange=()=>{quarter=q.value;home();};choices.append(label('Quarter',q));root.append(choices);
  const guide=panel('How scoring works');
- guide.append(el('p','Role KPIs carry 95 points. Complete reports submitted on time earn full credit, up to one working day late earn half and later or missing reports earn zero. Average credit is worth up to 5 points.'),
+ guide.append(el('p',(quarter||now)>='2027 Q1'?'Role KPIs carry 85 points, training 10 and reporting 5. Role KPIs absorb the points of any category with no scored deadlines.':'Role KPIs carry 95 points and reporting carries 5. If no reports are due, the role score stands.'),
+ muted('Reports earn full credit on time, half up to one working day late and zero after that. Corrections preserve the first submission time. Waivers do not count.'),
  muted('When weekly and monthly reports overlap, role KPIs use the monthly figures to avoid counting work twice. Both deadlines count toward reporting credit.'),
- muted('Role KPIs use the quarter in which the reporting period ends. Reporting credit uses the quarter in which the deadline falls. Corrections preserve the first submission time. Waivers do not count. If no reports are due, the role score stands. Scores do not determine pay.'));
+ muted('Role KPIs use the quarter when the period ends. Training and reporting use the quarter of the deadline. Scores do not determine pay.'));
  root.append(guide);
- const people=state.people.filter(p=>!person||p.employee_id===person);
+ const undated=(state.undated||[]).filter(t=>people.some(p=>p.employee_id===t.employee_id));
+ if(undated.length){
+  const list=el('details',null,'panel');
+  list.append(el('summary','Training without a deadline · '+undated.length+' excluded from scoring'));
+  for(const item of undated)list.append(el('p',(state.manager?personName(item.employee_id)+' · ':'')+item.title));
+  root.append(list);
+ }
  if(!periods.length){root.append(muted('Scores will appear when reporting periods are available.'));return;}
  for(const p of people){
   const rows=state.scores.filter(s=>s.employee_id===p.employee_id).sort((a,b)=>b.quarter.localeCompare(a.quarter));
   const section=panel(p.label+' · '+quarter),s=rows.find(x=>x.quarter===quarter);
   if(s){
-   section.append(stats([{label:'Quarterly score',value:percent(s.total)},{label:'Role performance',value:percent(s.role_score)},
-    {label:'Reporting credit',value:s.report_points==null?'No reports due':Number(s.report_points).toFixed(2)+' / 5'},
-    {label:'Awaiting review',value:s.pending_review}]));
+   const items=[{label:'Quarterly score',value:percent(s.total)}];
+   if(s.training){
+    items.push({label:'Role points',value:points(s.role_points,s.role_max),hint:s.role_score==null?'Awaiting reviewed cases':percent(s.role_score)+' role rate'},
+     {label:'Training points',value:s.training.points==null?'Not yet scored':points(s.training.points,10),
+      hint:s.training.due? s.training.on_time+' of '+s.training.due+' passed on time':'No deadlines passed'});
+   }else items.push({label:'Role performance',value:percent(s.role_score)});
+   items.push({label:'Reporting credit',value:s.report_points==null?'No reports due':points(s.report_points,5),
+    hint:s.due+' counted · '+s.pending_review+' awaiting review'});
+   section.append(stats(items));
    if(s.reviewed!=null) section.append(el('p',(s.provisional?'Provisional':s.rating||'Awaiting evidence')+
-     ' · '+s.reviewed+' of '+s.expected+' reports reviewed · '+s.weight_covered+'% of role weights with cases'));
-   section.append(el('p',s.due+' due · '+s.on_time+' on time · '+s.late+' late · '+s.missed+' missed'));
-   section.append(muted('Only reviewed cases count towards role performance. Targets guide the review. Measures with no eligible cases are excluded.'));
+     ' · '+s.reviewed+' of '+s.expected+' reports reviewed · '+percent(s.weight_covered)+' of role weights with cases'));
+   if(s.training)trainingEvidence(section,s.training);
+   deadlineEvidence(section,s);
+   section.append(el('h3','Role performance','role-heading'),muted('Only reviewed cases count towards role performance. Targets guide the review. Measures with no eligible cases are excluded.'));
    for(const m of s.measures){
-    const result=box('',highlight(m.label),muted(m.weight+'% weight · '+m.target+'% target'));
+    const result=box('',highlight(m.label),muted(percent(m.weight)+' weight · '+m.target+'% target'));
     if(m.rate!=null){
      const meter=el('progress',null,'distribution');meter.max=100;meter.value=m.rate;meter.setAttribute('aria-label',m.label);result.append(meter);
     }
@@ -278,7 +337,10 @@ function scores(choices){
   }else section.append(muted('No records this quarter.'));
   if(rows.length>1){
    section.append(el('h3','Score history'));
-   for(const past of rows)section.append(box('bar item',highlight(past.quarter),muted('Role '+percent(past.role_score)+' · Reporting '+(past.report_points??'—')+' / 5'),highlight(percent(past.total))));
+   for(const past of rows){
+    const role=past.training?'Role points '+points(past.role_points,past.role_max)+' · Training '+(past.training.points==null?'N/A':points(past.training.points,10)):'Role rate '+percent(past.role_score);
+    section.append(box('bar item',highlight(past.quarter),muted(role+' · Reporting '+(past.report_points==null?'N/A':points(past.report_points,5))),highlight(percent(past.total))));
+   }
   }
   root.append(section);
  }
@@ -392,6 +454,9 @@ function makeMeasures(r,def,edit,review){
  const p=panel('KPI evidence'),rows={};
  p.id='report-evidence';
  p.append(muted(edit||review?'Enter counts for this period. Successes are eligible cases that met the standard. Enter zero in both boxes if no cases applied. Exclude approved exceptions and describe them in the report.':'Results show how many eligible cases met the standard. Approved exceptions and measures with no eligible cases are excluded.'));
+ if(def.measures.some(m=>financialKeys.has(m.key))){
+  p.append(el('p','Count assigned days for cash and terminal checks. All required terminals must be settled for the day to count as a success. Count each weekly reconciliation once, in the period when it was due. Overlapping monthly totals take precedence. Leave out payment details and customer financial information.','note'));
+ }
  if(r.queue_unavailable)p.append(el('p','Queue evidence is unavailable. Verify job history before confirming counts.','note bad'));
  if(Object.keys(r.queue_counts||{}).length){
   p.append(el('p','Live queue activity fills empty counts. Check saved entries against current figures and include any work outside the queue. Proofs and handoffs count when due. Pending checks are excluded.','note'));
@@ -402,7 +467,7 @@ function makeMeasures(r,def,edit,review){
   const source=r.queue_counts?.[m.key];
   const saved=r.evidence?.[m.key];
   const old=saved??(edit&&source?.eligible?source:null);
-  const desc=box('',highlight(m.label),muted(m.weight+'% weight · '+m.target+'% target'),muted(m.hint||''));
+  const desc=box('',highlight(m.label),muted(percent(m.weight)+' weight · '+m.target+'% target'),muted(m.hint||''));
   if(source){
    desc.append(highlight('Queue · '+source.passed+' of '+source.eligible+(source.pending?' · '+source.pending+' pending':'')));
    if(source.exceptions.length){
@@ -416,11 +481,11 @@ function makeMeasures(r,def,edit,review){
    const result=el('span',null,'pill');
    const show=()=>{
     const n=passed.valueAsNumber,d=eligible.valueAsNumber;
-    const invalid=n>d||n<0||d<0;
+    const invalid=n>d||!passed.validity.valid||!eligible.validity.valid;
     result.textContent=invalid?'Check':Number.isNaN(n+d)?'Pending':d===0?'N/A':percent(100*n/d);
     result.className='pill '+(invalid?'bad':n+d>=0&&d?(100*n/d>=m.target?'good':'warn'):'');
    };
-   for(const f of [passed,eligible]){f.min='0';f.max='1000000';f.step='1';f.inputMode='numeric';f.oninput=show;}
+   for(const f of [passed,eligible]){f.min='0';f.max=String(countLimit(r,m.key));f.step='1';f.inputMode='numeric';f.oninput=show;}
    show();
    passed.setAttribute('aria-label',m.label+' successes');eligible.setAttribute('aria-label',m.label+' eligible');
    if(source&&saved&&(source.passed!==saved.passed||source.eligible!==saved.eligible)){
@@ -438,7 +503,7 @@ function makeMeasures(r,def,edit,review){
   const evidence={};
   for(const [k,{passed,eligible}] of Object.entries(rows)){
    if(!required&&[passed,eligible].every(f=>!f.value&&!f.validity.badInput))continue;
-   for(const f of [passed,eligible])if(f.value===''||!f.checkValidity())return invalid(f,'Enter a whole number between 0 and 1,000,000. Use zero if no cases apply.');
+   for(const f of [passed,eligible])if(f.value===''||!f.checkValidity())return invalid(f,'Enter a whole number from 0 to '+Number(f.max).toLocaleString('en-US')+'. Use zero if no cases apply.');
    if(+passed.value>+eligible.value)return invalid(passed,'Successes cannot exceed eligible cases.');
    evidence[k]={passed:+passed.value,eligible:+eligible.value};
   }
@@ -470,9 +535,9 @@ function reviewTools(r,readEvidence,review){
  }
  root.append(p);
 }
-function drawReport({report:r,history:events,today}){
+function drawReport({report:r,history:events,today,definitions}){
  if(today)state.today=today;
- const def=state.definitions[r.lane],edit=!state.manager&&!r.waived&&state.today>=r.starts&&['draft','returned'].includes(r.state);
+ const def=definitions?.[r.lane]||state.definitions[r.lane],edit=!state.manager&&!r.waived&&state.today>=r.starts&&['draft','returned'].includes(r.state);
  const review=state.manager&&!r.waived&&r.state==='submitted';
  const firstDay=submitFrom(r);
  root.replaceChildren();current=r;dirty=false;
@@ -492,6 +557,7 @@ function drawReport({report:r,history:events,today}){
     (cadence(r)==='monthly'&&firstDay<r.ends?' The report covers the full calendar month even when the last working day falls earlier.':''),'note'));
  }
  if(state.manager&&r.urgent)head.append(el('p','Urgent · '+(r.fields?.decision||'Review this report promptly.'),'note bad'));
+ if(r.training)trainingEvidence(head,r.training,true);
  root.append(bar,head);
  if(state.today<r.starts){
   if(state.manager)reviewTools(r,null,false);
@@ -545,7 +611,12 @@ $('logout').onclick=()=>run(async()=>{
 });
 run(async()=>{
  await load();
- const id=new URL(location.href).searchParams.get('id');
+ const params=new URL(location.href).searchParams;
+ const id=params.get('id');
+ if(!id&&params.get('view')==='quarterly'){
+  tab='Quarterly scores';
+  if(state.today<'2027-01-01')quarter='2027 Q1';
+ }
  home();
  if(id&&/^[0-9a-f-]{36}$/i.test(id))await openReport(id);
 });

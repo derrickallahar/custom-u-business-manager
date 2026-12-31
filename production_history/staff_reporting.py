@@ -69,7 +69,41 @@ def describe(row, now):
     return row
 
 
-def score(rows, definitions, now):
+KPI_START = '2027-01-01'
+
+
+def training_items(assignments, now):
+    """The first successful completion counts. The due day runs through local midnight."""
+    today = now.astimezone(NASSAU).date().isoformat()
+    for assignment in assignments:
+        due = assignment.get('due_date')
+        if not due or due < KPI_START:
+            continue
+        completed = assignment.get('completed_at')
+        day = local(completed).date().isoformat() if completed else None
+        if due >= today:
+            status = 'Completed early' if day else 'Pending'
+        elif not day:
+            status = 'Missed'
+        elif day <= due:
+            status = 'On time'
+        else:
+            status = 'Late'
+        yield assignment['employee_id'], dict(title=assignment['title'], due_date=due,
+            completed_at=completed, status=status)
+
+
+def training_summary(items):
+    counts = defaultdict(int)
+    for item in items:
+        counts[item['status']] += 1
+    due = counts['On time'] + counts['Late'] + counts['Missed']
+    return dict(due=due, on_time=counts['On time'], late=counts['Late'], missed=counts['Missed'],
+                pending=len(items)-due, points=rounded(Decimal(10)*counts['On time']/due) if due else None,
+                items=sorted(items, key=lambda item: (item['due_date'], item['title'])))
+
+
+def score(rows, definitions, now, training=(), definitions_192=None):
     # Pool eligible cases before weighting. A quiet week cannot cancel a busy one.
     reviews, deadlines, pending = defaultdict(list), defaultdict(list), defaultdict(int)
     periods, expected, reviewed = {}, defaultdict(int), defaultdict(int)
@@ -96,27 +130,48 @@ def score(rows, definitions, now):
             key = row['employee_id'], row['deadline_quarter']
             deadlines[key].append(row)
             periods[key] = row['lane']
+    # Deadlines belong to one employee and one quarter, independent of every
+    # weekly/monthly review. Never award points for a module without a due date.
+    lanes = {r['employee_id']:r['lane'] for r in rows}
+    modules = defaultdict(list)
+    for employee, item in training_items(training, now):
+        if employee not in lanes:
+            continue
+        key = employee, quarter(datetime.fromisoformat(item['due_date']))
+        modules[key].append(item)
+        periods[key] = lanes[employee]
     results = []
     for key, lane in periods.items():
         total_weight, value, measures = 0, Decimal(0), []
-        for rule in definitions[lane]['measures']:
-            cases = [e[rule['key']] for e in reviews[key]]
+        current = key[1] >= '2027 Q1'
+        rubric = definitions_192 if current and definitions_192 else definitions
+        for rule in rubric[lane]['measures']:
+            # A week spanning the effective date may carry the earlier rubric.
+            cases = [e[rule['key']] for e in reviews[key] if rule['key'] in e]
             passed = sum(c['passed'] for c in cases)
             eligible = sum(c['eligible'] for c in cases)
             rate = None
             if eligible:
                 rate = Decimal(passed)*100/eligible
-                total_weight += rule['weight']
-                value += rule['weight'] * rate
+                weight = Decimal(str(rule['weight']))
+                total_weight += weight
+                value += weight * rate
             measures.append(dict(rule, passed=passed, eligible=eligible, rate=rounded(rate) if eligible else None))
         role = value / total_weight if total_weight else None
         due = deadlines[key]
         points = sum(Decimal(x['credit']) for x in due)*5/len(due) if due else None
-        total = role if points is None or role is None else role * Decimal('.95') + points
+        courses = training_summary(modules[key])
+        # If no training or reporting obligations have fallen due, their unused
+        # weight stays with role performance. Never grade a missing role as zero.
+        training_points = Decimal(10)*courses['on_time']/courses['due'] if courses['due'] else None
+        role_max = 100 - (10 if training_points is not None else 0) - (5 if points is not None else 0)
+        role_points = role*role_max/100 if role is not None else None
+        total = role_points + (points or 0) + (training_points or 0) if role is not None else None
         provisional = key[1] >= quarter(now) or reviewed[key] < expected[key] or any(
             r['employee_id'] == key[0] and r['deadline_quarter'] == key[1] and not r['waived']
             and r['credit'] is None for r in rows)
-        results.append(dict(reviewed=reviewed[key], expected=expected[key], weight_covered=total_weight,
+        results.append(dict(reviewed=reviewed[key], expected=expected[key], weight_covered=rounded(total_weight),
+            role_max=role_max, role_points=rounded(role_points) if role_points is not None else None,
             provisional=provisional, rating=rating(rounded(total)) if total is not None and not provisional else None,
             employee_id=key[0], quarter=key[1], measures=measures,
             role_score=rounded(role) if role is not None else None,
@@ -126,6 +181,8 @@ def score(rows, definitions, now):
             on_time=sum(r['status']=='On time' for r in due),
             late=sum(r['status']=='Late' for r in due),
             missed=sum(r['status'] in ('Overdue','Missed') for r in due)))
+        if current:
+            results[-1]['training'] = courses
     return results
 
 
@@ -218,6 +275,18 @@ def report_pdf(data):
     grid(['Role measure','Weight','Target','Successful','Rate'],measures,[195,65,60,110,90])
     story.append(block('Quarterly results use acknowledged evidence only. Measures without eligible cases are excluded. '
                        'Monthly evidence takes precedence over overlapping weeks. Each required report counts toward the five points for timely reporting.',9,before=8))
+    if 'training' in row:
+        courses=row['training']
+        heading('Training deadlines')
+        story.append(block('From January 2027, role performance carries 85 points, on-time training 10 and timely reporting 5. '
+                           'Only elapsed, dated training deadlines count, once per quarter of the deadline. '
+                           'When no modules are due, the 10 points stay with role performance.',9))
+        if courses['items']:
+            grid(['Assigned module','Due in Nassau','First pass','Status'],
+                 [(item['title'],item['due_date'],printable(item['completed_at']),item['status'])
+                  for item in courses['items']],[197,86,143,94])
+        else:
+            story.append(block('No training deadlines in this period.',9))
     heading('Report history')
     for h in data['history']:
         story.append(block(printable(h['at'])+'   /   '+h['actor']+'   /   '+h['action'].replace('_',' ')+
@@ -265,14 +334,23 @@ def install(app,provider,session,enabled,root,failure):
     @app.get('/api/hr/reports')
     def reports_overview():
         data=rpc({'op':'list'})
-        data['scores']=score(data['reports'],data['definitions'],local(data['now']))
+        assignments=data.pop('training',[])
+        data['scores']=score(data['reports'],data['definitions'],local(data['now']),
+                             assignments,data.pop('definitions_192',None))
+        data['undated']=[dict(employee_id=a['employee_id'],title=a['title']) for a in assignments
+                         if not a.get('due_date') and not a.get('completed_at')]
         for row in data['reports']:
             row.pop('evidence',None)
         return jsonify(data)
 
     def detail(ident):
         data=rpc({'op':'get','id':str(ident)})
-        describe(data['report'],local(data['now']))
+        row=describe(data['report'],local(data['now']))
+        assignments=data.pop('training',[])
+        if row['starts']>=KPI_START:
+            row['training']=training_summary([
+                item for employee,item in training_items(assignments,local(data['now']))
+                if employee==row['employee_id'] and row['starts']<=item['due_date']<=row['ends']])
         return data
 
     @app.get('/api/hr/reports/<uuid:ident>')

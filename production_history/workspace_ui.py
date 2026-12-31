@@ -51,7 +51,7 @@ def install(app, root):
                          '<link rel="stylesheet" href="/workspace-assets/workspace-alerts.css?v=175">'
                          '<script src="/workspace-assets/workspace-alerts.js?v=159" defer></script>'
                          '<script src="/workspace-assets/training-reminders.js?v=180" defer></script>'
-                         '<script src="/workspace-assets/report-reminders.js?v=184" defer></script>'
+                         '<script src="/workspace-assets/report-reminders.js?v=192" defer></script>'
                          '<script src="/team-notifications.js?v=150" defer></script>'
                          '<script src="/quote-response-alerts.js?v=139" defer></script>'
                          '<script src="/proof-response-alerts.js?v=139" defer></script>')
