@@ -1,0 +1,35 @@
+name: Quarterly reviews
+on:
+  push:
+    branches: [checks/quarterly-192]
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Review calculations, access, and PDF export
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qa"
+          . "$RUNNER_TEMP/qa/bin/activate"
+          python -m pip install -q -r production_history/requirements.txt
+          python tests/test_staff_reporting_184.py
+          python tests/test_queue_kpis_186.py
+          python tests/test_quarterly_kpis_192.py
+      - name: Reporting RPC, calendar, timing and scoped evidence
+        run: |
+          npm ci --prefix tests --ignore-scripts --no-audit --no-fund
+          node tests/test_report_calendar_187.mjs
+          node tests/test_kpi_sql_192.mjs
+      - name: Test the dashboard and reports for employees and managers
+        run: |
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.55.0
+          export CHROMIUM_PATH="$(command -v google-chrome)"
+          node tests/test_report_alerts_ui_184.mjs
+          node tests/test_staff_reports_ui.mjs
+          node tests/test_report_calendar_ui_187.mjs
+          node tests/test_kpi_ui_192.mjs

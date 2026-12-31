@@ -16,8 +16,25 @@
     ++ticket;
     request?.abort();
     notice()?.remove();
+    document.getElementById('cu-kpi-link')?.remove();
     document.body.classList.remove('cu-no-reports');
     last = 0;
+  }
+  // Only the dashboard shows a shortcut. The notice never contains results.
+  function dashboard(enrolled) {
+    const existing = document.getElementById('cu-kpi-link');
+    if (location.pathname !== '/' || enrolled !== true) { existing?.remove(); return; }
+    if (existing) return;
+    const panel = document.createElement('aside');
+    panel.id = 'cu-kpi-link';
+    panel.className = 'cu-team-notice';
+    const link = document.createElement('a'), scores = document.createElement('a');
+    link.href = '/hr/reports';
+    link.textContent = 'Reports';
+    scores.href = '/hr/reports?view=quarterly';
+    scores.textContent = 'Quarterly scores';
+    panel.append(link, scores, 'From January 2027 · Role KPIs 85 points · Training 10 · Reports 5');
+    area.prepend(panel);
   }
   function display(rows) {
     if (!rows?.length) { notice()?.remove(); return; }
@@ -62,6 +79,7 @@
       if (id !== ticket || area.hidden) return;
       if (data.user_id !== account) { clear(); return; }
       document.body.classList.toggle('cu-no-reports',data.enrolled===false);
+      dashboard(data.enrolled);
       display(data.pending);
     } catch { /* A background alert failure must not interrupt work. */ }
     finally { clearTimeout(timeout); }
