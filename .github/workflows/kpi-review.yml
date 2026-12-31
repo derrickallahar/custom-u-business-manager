@@ -37,7 +37,7 @@ jobs:
           else:
               raise AssertionError('Release not yet visible')
           print('Verified live report form, quarterly score breakdown and dashboard shortcut')
-          for path in ['/api/hr/reports','/api/hr/report-alerts','/api/training']:
+          for path in ['/api/hr/reports','/api/hr/report-alerts','/api/training?op=list']:
               assert get(path,True)=='protected'
               print('Verified private endpoint',path)
           PY
