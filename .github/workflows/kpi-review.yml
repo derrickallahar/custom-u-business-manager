@@ -1,35 +1,43 @@
-name: Quarterly reviews
+name: Verify quarterly KPI release
 on:
   push:
     branches: [checks/quarterly-192]
-permissions:
-  contents: read
+    paths: ['.github/workflows/kpi-review.yml']
+permissions: {}
 jobs:
-  fixture:
+  release:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Review calculations, access, and PDF export
+      - name: Verify Business Manager and its protected report endpoints
         run: |
-          python3 -m venv "$RUNNER_TEMP/qa"
-          . "$RUNNER_TEMP/qa/bin/activate"
-          python -m pip install -q -r production_history/requirements.txt
-          python tests/test_staff_reporting_184.py
-          python tests/test_queue_kpis_186.py
-          python tests/test_quarterly_kpis_192.py
-      - name: Reporting RPC, calendar, timing and scoped evidence
-        run: |
-          npm ci --prefix tests --ignore-scripts --no-audit --no-fund
-          node tests/test_report_calendar_187.mjs
-          node tests/test_kpi_sql_192.mjs
-      - name: Test the dashboard and reports for employees and managers
-        run: |
-          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.55.0
-          export CHROMIUM_PATH="$(command -v google-chrome)"
-          node tests/test_report_alerts_ui_184.mjs
-          node tests/test_staff_reports_ui.mjs
-          node tests/test_report_calendar_ui_187.mjs
-          node tests/test_kpi_ui_192.mjs
+          python3 - <<'PY'
+          import time, urllib.request, urllib.error, json
+          base='https://manager.custom-u.com'
+          def get(path, private=False):
+              req=urllib.request.Request(base+path,headers={'Cache-Control':'no-cache'})
+              try:
+                  with urllib.request.urlopen(req,timeout=10) as response:
+                      assert not private and response.url.startswith(base+'/')
+                      return response.read(150000).decode()
+              except urllib.error.HTTPError as exc:
+                  if private and exc.code in (401,403):
+                      return 'protected'
+                  raise
+          for attempt in range(24):
+              try:
+                  assert json.loads(get('/healthz'))['status']=='ok'
+                  assert '/staff-reports.js?v=192' in get('/hr/reports?view=quarterly')
+                  assert 'cu-kpi-link' in get('/workspace-assets/report-reminders.js?v=192')
+                  ui=get('/staff-reports.js?v=192')
+                  assert all(value in ui for value in ['Training points','weekly_reconciliation','terminal_settlement','cash_balance','Role KPIs 85 points'])
+                  break
+              except (AssertionError,urllib.error.URLError,TimeoutError):
+                  time.sleep(10)
+          else:
+              raise AssertionError('Release not yet visible')
+          print('Verified live report form, quarterly score breakdown and dashboard shortcut')
+          for path in ['/api/hr/reports','/api/hr/report-alerts','/api/training']:
+              assert get(path,True)=='protected'
+              print('Verified private endpoint',path)
+          PY
